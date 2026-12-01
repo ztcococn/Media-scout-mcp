@@ -87,32 +87,30 @@
           <form id="password-login-form" class="stack-form" hidden>
             <div class="field">
               <label for="login-username">管理员账号</label>
-              <input id="login-username" type="text" autocomplete="username" placeholder="ADMIN_USER" required />
+              <input id="login-username" type="text" autocomplete="username" placeholder="输入管理员用户名" required />
             </div>
             <div class="field">
               <label for="login-password">管理员密码</label>
-              <input id="login-password" type="password" autocomplete="current-password" placeholder="ADMIN_PASS" required />
+              <input id="login-password" type="password" autocomplete="current-password" placeholder="输入管理员密码" required />
             </div>
             <div class="form-footer">
-              <button id="login-submit-btn" type="submit" class="btn btn-primary btn-block">账号密码登录</button>
+              <button id="login-submit-btn" type="submit" class="btn btn-primary btn-block">登录控制台</button>
             </div>
           </form>
 
-          <div id="token-auth-box" class="stack-form">
+          <form id="setup-admin-form" class="stack-form" hidden>
             <div class="field">
-              <label for="token-input">Bearer 管理令牌</label>
-              <input
-                id="token-input"
-                type="password"
-                autocomplete="off"
-                placeholder="输入 MCP_AUTH_TOKEN（账号登录或本机回环访问可留空）"
-              />
+              <label for="setup-username">设置管理员用户名</label>
+              <input id="setup-username" type="text" autocomplete="username" placeholder="2-64 位非空白字符，例如 admin" required />
             </div>
-            <div class="auth-actions">
-              <button id="refresh-btn" type="button" class="btn btn-primary">验证并进入</button>
-              <button id="clear-token-btn" type="button" class="btn btn-ghost">清除本地 Token</button>
+            <div class="field">
+              <label for="setup-password">设置管理员密码（至少 8 位）</label>
+              <input id="setup-password" type="password" autocomplete="new-password" placeholder="至少 8 位字符" required />
             </div>
-          </div>
+            <div class="form-footer">
+              <button id="setup-submit-btn" type="submit" class="btn btn-primary btn-block">创建管理员并进入控制台</button>
+            </div>
+          </form>
 
           <p id="status-banner" class="banner" role="status" aria-live="polite"></p>
         </div>
@@ -281,7 +279,7 @@
                 <span id="client-ip-hint" class="badge badge-off">当前 IP：检测中</span>
               </div>
               <p class="hint">
-                建议优先配合 Cloudflare 免费 WAF / Bot Fight Mode 拦截扫描流量，减少 Worker 与 D1 写入开销。
+                单 IP 频控默认在 Worker 内存滑动窗口执行（0 D1 写入），防爆破黑名单持久化至 D1；请勿开启 Cloudflare Bot Fight Mode 以免误杀 MCP 客户端。
               </p>
 
               <form id="security-policy-form" class="stack-form">
@@ -297,7 +295,7 @@
                   <label class="switch-card plain" for="security_rate_limit_enabled">
                     <div class="switch-card-text">
                       <strong>单 IP 频率限制</strong>
-                      <span>按分钟滑动窗口限制高频请求</span>
+                      <span>按分钟内存滑动窗口限制高频请求（不消耗 D1 写入）</span>
                     </div>
                     <input id="security_rate_limit_enabled" type="checkbox" class="switch-input" />
                   </label>
@@ -448,7 +446,6 @@
               </dl>
 
               <div class="form-footer">
-                <button id="sys-clear-token-btn" type="button" class="btn btn-ghost">清除本地保存的 Token</button>
                 <button id="sys-logout-btn" type="button" class="btn btn-secondary" hidden>退出当前会话</button>
               </div>
             </div>

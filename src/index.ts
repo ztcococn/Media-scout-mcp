@@ -5,6 +5,7 @@
  *   - GET    / | /admin
  *   - ALL    /mcp
  *   - GET    /admin/api/session
+ *   - POST   /admin/api/setup
  *   - POST   /admin/api/login
  *   - POST   /admin/api/logout
  *   - POST   /admin/api/account
@@ -18,7 +19,6 @@ import {
   clearAdminSessionCookie,
   constantTimeEqual,
   createAdminSessionCookie,
-  extractBearerToken,
   hashAdminPassword,
   randomToken,
   sha256Hex,
@@ -59,15 +59,6 @@ import { SERVICE_NAME, SERVICE_VERSION } from "./version.js";
 
 export interface WorkerRuntimeOptions {
   fetchImpl?: FetchLike | undefined;
-}
-
-function isLocalRequest(request: Request): boolean {
-  const cfIp = request.headers.get("cf-connecting-ip");
-  if (cfIp) {
-    return cfIp === "127.0.0.1" || cfIp === "::1";
-  }
-  const hostname = new URL(request.url).hostname;
-  return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1";
 }
 
 function corsHeaders(request: Request, settings: Settings): Record<string, string> {
@@ -144,13 +135,15 @@ async function verifyAdminAccess(
   request: Request,
   settings: Settings
 ): Promise<
-  | { authorized: true; via: "session" | "bearer" | "localhost"; username: string | null }
-  | { authorized: false; reason: "unauthenticated" | "forbidden_remote" }
+  | { authorized: true; username: string }
+  | { authorized: false; reason: "needs_setup" | "unauthenticated" }
 > {
   const passwordEnabled = hasPasswordAccount(settings);
-  const oauthEnabled = Boolean(settings.oauthClientId && settings.oauthClientSecret);
+  if (!passwordEnabled) {
+    return { authorized: false, reason: "needs_setup" };
+  }
 
-  if (passwordEnabled && settings.appSecret) {
+  if (settings.appSecret) {
     const version = await credentialVersionOf(settings);
     const sessionUser = await verifyAdminSessionCookie({
       request,
@@ -159,37 +152,11 @@ async function verifyAdminAccess(
       secret: settings.appSecret
     });
     if (sessionUser) {
-      return { authorized: true, via: "session", username: sessionUser };
+      return { authorized: true, username: sessionUser };
     }
   }
 
-  const provided = extractBearerToken(request.headers.get("authorization"));
-  if (provided && settings.authToken && constantTimeEqual(provided, settings.authToken)) {
-    return {
-      authorized: true,
-      via: "bearer",
-      username: passwordEnabled ? settings.adminUser : null
-    };
-  }
-  if (
-    provided &&
-    !passwordEnabled &&
-    !settings.authToken &&
-    oauthEnabled &&
-    constantTimeEqual(provided, settings.oauthClientSecret)
-  ) {
-    return { authorized: true, via: "bearer", username: null };
-  }
-
-  if (passwordEnabled || settings.authToken || oauthEnabled) {
-    return { authorized: false, reason: "unauthenticated" };
-  }
-
-  if (isLocalRequest(request)) {
-    return { authorized: true, via: "localhost", username: null };
-  }
-
-  return { authorized: false, reason: "forbidden_remote" };
+  return { authorized: false, reason: "unauthenticated" };
 }
 
 async function handleAdminSession(
@@ -198,24 +165,34 @@ async function handleAdminSession(
   clientIp: string
 ): Promise<Response> {
   const passwordEnabled = hasPasswordAccount(settings);
-  const oauthEnabled = Boolean(settings.oauthClientId && settings.oauthClientSecret);
   const access = await verifyAdminAccess(request, settings);
-
-  const authMode = passwordEnabled
-    ? "password"
-    : settings.authToken || oauthEnabled
-      ? "token"
-      : "localhost";
 
   return jsonWithCors(request, settings, {
     authenticated: access.authorized,
-    auth_mode: authMode,
+    needs_setup: !passwordEnabled,
+    auth_mode: "password",
     username: access.authorized ? access.username : null,
     account_configured: passwordEnabled,
-    account_username: passwordEnabled ? settings.adminUser : null,
+    account_username: access.authorized ? settings.adminUser : null,
     account_from_env: settings.adminFromEnv,
     client_ip: clientIp
   });
+}
+
+async function handleAdminSetup(
+  request: Request,
+  env: Env,
+  settings: Settings
+): Promise<Response> {
+  if (hasPasswordAccount(settings)) {
+    return jsonWithCors(
+      request,
+      settings,
+      { error: "admin account is already configured; please sign in" },
+      403
+    );
+  }
+  return handleAdminAccountUpdate(request, env, settings);
 }
 
 async function handleAdminLogin(
@@ -677,7 +654,7 @@ export async function handleWorkerFetch(
     env,
     settings,
     rateBucket:
-      path === "/admin/api/login" || path === "/oauth/token"
+      path === "/admin/api/login" || path === "/admin/api/setup" || path === "/oauth/token"
         ? "auth"
         : isMcp
           ? "mcp"
@@ -685,7 +662,7 @@ export async function handleWorkerFetch(
             ? "oauth"
             : "admin",
     rateMultiplier:
-      path === "/admin/api/login" || path === "/oauth/token"
+      path === "/admin/api/login" || path === "/admin/api/setup" || path === "/oauth/token"
         ? 0.25
         : isOAuth
           ? 0.5
@@ -722,6 +699,9 @@ export async function handleWorkerFetch(
   if (path === "/admin/api/session" && request.method === "GET") {
     return handleAdminSession(request, settings, sec.clientIp);
   }
+  if (path === "/admin/api/setup" && request.method === "POST") {
+    return handleAdminSetup(request, env, settings);
+  }
   if (path === "/admin/api/login" && request.method === "POST") {
     return handleAdminLogin(request, env, settings, sec.clientIp);
   }
@@ -732,26 +712,22 @@ export async function handleWorkerFetch(
   if (isAdminApi) {
     const access = await verifyAdminAccess(request, settings);
     if (!access.authorized) {
-      if (access.reason === "unauthenticated") {
-        const hadCredentialAttempt = Boolean(
-          extractBearerToken(request.headers.get("authorization")) ||
-            request.headers.get("cookie")?.includes("ms_admin_session")
-        );
-        if (hadCredentialAttempt) {
-          await recordAuthFailure(env, settings, sec.clientIp, "auto: repeated invalid admin credentials");
-        }
+      if (access.reason === "needs_setup") {
         return jsonWithCors(
           request,
           settings,
-          { error: "unauthorized: please sign in or supply Authorization: Bearer <MCP_AUTH_TOKEN>" },
+          { error: "admin account not initialized: please complete initial setup first" },
           401
         );
+      }
+      if (request.headers.get("cookie")?.includes("ms_admin_session")) {
+        await recordAuthFailure(env, settings, sec.clientIp, "auto: repeated invalid admin session");
       }
       return jsonWithCors(
         request,
         settings,
-        { error: "admin API is restricted to localhost unless admin credentials or MCP_AUTH_TOKEN is set" },
-        403
+        { error: "unauthorized: please sign in with your admin account" },
+        401
       );
     }
 

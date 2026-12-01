@@ -55,20 +55,15 @@ src/plugins/
 
 仓库已内置 [.github/workflows/deploy.yml](.github/workflows/deploy.yml)，推送到 `main` / `master` 或手动触发 `workflow_dispatch` 时自动完成质检、D1 迁移、Worker 部署、Secret 同步与 Pages 部署。
 
-在 GitHub 仓库 **Settings → Secrets and variables → Actions → Repository secrets** 添加以下环境变量：
+在 GitHub 仓库 **Settings → Secrets and variables → Actions → Repository secrets** 仅需添加以下 2 个必填凭据（其余所有配置均在部署后登录后台网页写入 D1，无需配一堆环境变量）：
 
 | Secret 名称 | 必填 | 说明 |
 |---|---|---|
 | `CLOUDFLARE_API_TOKEN` | 必填 | Cloudflare API Token（需包含 Workers Scripts / D1 / Cloudflare Pages Edit 权限） |
 | `CLOUDFLARE_ACCOUNT_ID` | 必填 | Cloudflare Account ID |
-| `ADMIN_USER` / `ADMIN_PASS` | 强烈建议 | 后台管理员登录账号与密码（设置后通过后台账号密码登录获取 Session） |
-| `APP_SECRET` | 建议 | 后台 Session Cookie HMAC 签名密钥（留空时会自动生成并持久化到 D1） |
-| `MCP_AUTH_TOKEN` | 强烈建议 | Bearer 访问令牌；同步为 Worker Secret，同时保护 `/mcp` 与 `/admin/api/*` |
-| `CF_D1_DATABASE_ID` | 可选 | 已有 `media-scout-db` 的 UUID；留空时 workflow 会自动按名称查找或创建 D1 数据库 |
-| `OAUTH_CLIENT_ID` / `OAUTH_CLIENT_SECRET` | 可选 | OAuth 2.0 固定凭据；留空时可在 Pages 后台随机生成并写入 D1 |
-| `OAUTH_REDIRECT_ALLOWLIST` | 可选 | OAuth 2.0 允许回调的 URL / Origin 白名单（逗号分隔） |
-| `PUBLIC_MCP_URL` / `ADMIN_ORIGIN` | 可选 | 对外展示的 MCP URL 与跨域来源（走 Pages Functions 同域代理时 `ADMIN_ORIGIN` 无需配置） |
-| `PEXELS_API_KEY` / `PIXABAY_API_KEY` / `UNSPLASH_ACCESS_KEY` / `OPENVERSE_API_KEY` / `COVERR_API_KEY` | 可选 | 仅同步非空值到 Worker Secret；留空则可在 Pages 后台写入 D1 |
+| `ADMIN_USER` / `ADMIN_PASS` | 可选 | 若想部署前锁定初始管理员账号可填；留空则首次打开后台网页时引导创建管理员账号并存入 D1 |
+
+> D1 数据库会自动按名称 `media-scout-db` 查找或创建，`APP_SECRET` 会自动生成并持久化到 D1；素材源 API Keys、MCP 访问令牌、OAuth 2.0 凭据、插件开关与安全策略全部在后台网页直接管理，未登录前无法查看任何后台数据。
 
 ### 方式二：本地手动部署到 Cloudflare
 
@@ -81,8 +76,7 @@ npm run lint && npm run typecheck && npm run build
 npx wrangler d1 create media-scout-db
 npm run db:migrate:remote
 
-# 3. 写入密钥并部署 Worker 与 Pages
-npx wrangler secret put MCP_AUTH_TOKEN
+# 3. 部署 Worker 与 Pages（首次打开后台网页初始化管理员账号即可）
 npm run deploy:worker
 npm run deploy:pages
 ```
@@ -142,7 +136,7 @@ docker compose up -d --build
 | `ADMIN_USER` | 空 | 通用 | 后台管理员登录用户名（与 `ADMIN_PASS` 同时非空时启用账号密码登录） |
 | `ADMIN_PASS` | 空 | 通用 | 后台管理员登录密码（由 Env/Secret 托管时优先于数据库；留空可在后台面板设置） |
 | `APP_SECRET` | 空 | 通用 | 后台登录 Session Cookie HMAC 签名密钥（留空时自动生成写入 D1/SQLite） |
-| `MCP_AUTH_TOKEN` | 空 | 通用 | Bearer 访问令牌；设置后 `/mcp` 与 `/admin/api/*` 支持 `Authorization: Bearer <token>` |
+| `MCP_AUTH_TOKEN` | 空 | 通用 | Bearer 访问令牌；设置后 `/mcp` 支持 `Authorization: Bearer <token>` |
 | `OAUTH_CLIENT_ID` | 空 | 通用 | OAuth 2.0 客户端 ID（与 Secret 同时非空时启用 OAuth 2.0，可用于 Gemini 等连接器） |
 | `OAUTH_CLIENT_SECRET` | 空 | 通用 | OAuth 2.0 客户端密钥 |
 | `OAUTH_REDIRECT_ALLOWLIST` | 空 | 通用 | OAuth 2.0 回调地址白名单（逗号分隔 Origin 或 URL，留空允许所有有效 http/https） |

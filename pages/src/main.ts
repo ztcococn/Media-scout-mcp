@@ -37,7 +37,8 @@ interface BlacklistEntry {
 
 interface SessionResponse {
   authenticated: boolean;
-  auth_mode: "password" | "token" | "localhost";
+  needs_setup: boolean;
+  auth_mode: "password";
   username: string | null;
   account_configured: boolean;
   account_username: string | null;
@@ -110,7 +111,6 @@ interface UnifiedSourceItem {
   keyMeta: SourceKeyMeta | undefined;
 }
 
-const TOKEN_STORAGE_KEY = "ms_token";
 const ENDPOINT_STORAGE_KEY = "ms_mcp_url";
 const VALID_TABS: readonly TabId[] = ["sources", "mcp", "security", "system"];
 
@@ -154,23 +154,8 @@ function generateSecret(byteLength: number, prefix = ""): string {
   return `${prefix}${encoded}`;
 }
 
-function getToken(): string {
-  const input = getRequiredElement<HTMLInputElement>("token-input");
-  const trimmed = input.value.trim();
-  if (trimmed) {
-    localStorage.setItem(TOKEN_STORAGE_KEY, trimmed);
-    return trimmed;
-  }
-  return localStorage.getItem(TOKEN_STORAGE_KEY) ?? "";
-}
-
 function authHeaders(extra?: Record<string, string>): Record<string, string> {
-  const headers: Record<string, string> = { ...(extra ?? {}) };
-  const token = getToken();
-  if (token) {
-    headers["Authorization"] = `Bearer ${token}`;
-  }
-  return headers;
+  return { ...(extra ?? {}) };
 }
 
 function setBanner(element: HTMLElement, text: string, kind: "ok" | "err" | "warn" | "neutral"): void {
@@ -812,9 +797,10 @@ function updateAuthShell(session: SessionResponse): void {
   const authGate = getRequiredElement<HTMLElement>("auth-gate");
   const mainPanels = getRequiredElement<HTMLElement>("main-panels");
   const tabNav = getRequiredElement<HTMLElement>("tab-nav");
+  const heading = getRequiredElement<HTMLElement>("auth-heading");
   const modeHint = getRequiredElement<HTMLElement>("auth-mode-hint");
   const loginForm = getRequiredElement<HTMLFormElement>("password-login-form");
-  const tokenBox = getRequiredElement<HTMLElement>("token-auth-box");
+  const setupForm = getRequiredElement<HTMLFormElement>("setup-admin-form");
   const logoutBtn = getRequiredElement<HTMLButtonElement>("logout-btn");
   const refreshBtn = getRequiredElement<HTMLButtonElement>("header-refresh-btn");
   const ipPill = getRequiredElement<HTMLElement>("auth-ip-pill");
@@ -824,20 +810,18 @@ function updateAuthShell(session: SessionResponse): void {
   mainPanels.hidden = !session.authenticated;
   tabNav.hidden = !session.authenticated;
   refreshBtn.hidden = !session.authenticated;
-  logoutBtn.hidden = !(session.authenticated && session.account_configured);
+  logoutBtn.hidden = !session.authenticated;
 
-  if (session.account_configured) {
-    loginForm.hidden = false;
-    tokenBox.hidden = true;
-    modeHint.textContent = "后台已启用管理员账号密码登录，请输入凭据解锁控制台（连续失败将触发自动防爆破封禁）。";
-  } else if (session.auth_mode === "token") {
+  if (session.needs_setup) {
+    heading.textContent = "首次初始化管理员账号";
     loginForm.hidden = true;
-    tokenBox.hidden = false;
-    modeHint.textContent = "请输入 Bearer Token（MCP_AUTH_TOKEN）或 OAuth 密钥进入控制台。";
+    setupForm.hidden = false;
+    modeHint.textContent = "首次部署尚未设置后台管理员账号，请创建用户名与密码（密码将以 PBKDF2-SHA256 哈希存入 D1），创建完成前无法访问任何后台数据。";
   } else {
-    loginForm.hidden = true;
-    tokenBox.hidden = false;
-    modeHint.textContent = "当前仅允许本机回环地址免密访问，进入后请在「账号与系统」或「MCP 接入」设置凭据。";
+    heading.textContent = "登录管理控制台";
+    loginForm.hidden = false;
+    setupForm.hidden = true;
+    modeHint.textContent = "请使用管理员账号密码登录控制台（连续失败将触发自动防爆破封禁）。";
   }
 }
 
@@ -865,7 +849,7 @@ async function loadStatus(): Promise<void> {
       serviceMeta.textContent = "未登录";
       setBanner(
         banner,
-        sessRes.data.account_configured ? "请使用管理员账号密码登录" : "请输入有效的 Bearer Token",
+        sessRes.data.needs_setup ? "请先完成管理员账号初始化" : "请先登录管理员账号",
         "warn"
       );
       return;
@@ -952,18 +936,7 @@ async function saveConfigPayload(
 async function saveMcpAuthConfig(updates: Record<string, string>): Promise<void> {
   const msgEl = getRequiredElement<HTMLElement>("auth-save-msg");
   const saveBtn = getRequiredElement<HTMLButtonElement>("save-auth-btn");
-  const ok = await saveConfigPayload(updates, msgEl, saveBtn);
-  if (ok && "mcp_auth_token" in updates) {
-    const nextToken = updates["mcp_auth_token"] ?? "";
-    const loginTokenInput = getRequiredElement<HTMLInputElement>("token-input");
-    if (nextToken) {
-      localStorage.setItem(TOKEN_STORAGE_KEY, nextToken);
-      loginTokenInput.value = nextToken;
-    } else {
-      localStorage.removeItem(TOKEN_STORAGE_KEY);
-      loginTokenInput.value = "";
-    }
-  }
+  await saveConfigPayload(updates, msgEl, saveBtn);
 }
 
 async function removeBlacklistIp(ip: string): Promise<void> {
@@ -994,12 +967,6 @@ async function performLogout(): Promise<void> {
 }
 
 function init(): void {
-  const tokenInput = getRequiredElement<HTMLInputElement>("token-input");
-  const savedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
-  if (savedToken) {
-    tokenInput.value = savedToken;
-  }
-
   for (const id of VALID_TABS) {
     getRequiredElement<HTMLButtonElement>(`tab-btn-${id}`).addEventListener("click", () => {
       switchTab(id);
@@ -1052,11 +1019,6 @@ function init(): void {
   getRequiredElement<HTMLButtonElement>("sys-logout-btn").addEventListener("click", () => {
     void performLogout();
   });
-  getRequiredElement<HTMLButtonElement>("sys-clear-token-btn").addEventListener("click", () => {
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
-    tokenInput.value = "";
-    void loadStatus();
-  });
 
   getRequiredElement<HTMLFormElement>("password-login-form").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -1087,14 +1049,33 @@ function init(): void {
     })();
   });
 
-  getRequiredElement<HTMLButtonElement>("refresh-btn").addEventListener("click", () => {
-    void loadStatus();
-  });
-
-  getRequiredElement<HTMLButtonElement>("clear-token-btn").addEventListener("click", () => {
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
-    tokenInput.value = "";
-    void loadStatus();
+  getRequiredElement<HTMLFormElement>("setup-admin-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    void (async () => {
+      const btn = getRequiredElement<HTMLButtonElement>("setup-submit-btn");
+      const banner = getRequiredElement<HTMLElement>("status-banner");
+      const username = getRequiredElement<HTMLInputElement>("setup-username").value.trim();
+      const password = getRequiredElement<HTMLInputElement>("setup-password").value;
+      btn.disabled = true;
+      setBanner(banner, "正在初始化管理员账号…", "neutral");
+      try {
+        const res = await fetchJsonWithTimeout<{ ok?: boolean; error?: string }>("/admin/api/setup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password })
+        });
+        if (!res.ok) {
+          setBanner(banner, res.data.error ?? `初始化失败（HTTP ${res.status}）`, "err");
+          return;
+        }
+        getRequiredElement<HTMLInputElement>("setup-password").value = "";
+        await loadStatus();
+      } catch (err: unknown) {
+        setBanner(banner, err instanceof Error ? err.message : "初始化请求失败", "err");
+      } finally {
+        btn.disabled = false;
+      }
+    })();
   });
 
   const endpointInput = getRequiredElement<HTMLInputElement>("mcp-endpoint-input");
