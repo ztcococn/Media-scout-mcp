@@ -926,3 +926,77 @@ th {
 .banner-warn {
   color: var(--warn);
 }
+
+/* Source card info icon & hover/click popover */
+.source-info-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.info-trigger {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.info-trigger:hover,
+.source-info-wrap.is-open .info-trigger {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.source-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 280px;
+  max-width: min(280px, 78vw);
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.24);
+  z-index: 40;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s ease;
+  pointer-events: none;
+}
+
+.source-info-wrap:hover .source-popover,
+.source-info-wrap:focus-within .source-popover,
+.source-info-wrap.is-open .source-popover {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.source-popover strong {
+  display: block;
+  color: #fff;
+  margin-bottom: 4px;
+  font-size: 0.82rem;
+}
+
+.source-popover-meta {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.24);
+  color: #94a3b8;
+  font-size: 0.75rem;
+}

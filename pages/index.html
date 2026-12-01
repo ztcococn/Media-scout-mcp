@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>media-scout-mcp 控制台</title>
+    <title>media-scout-mcp</title>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
@@ -13,13 +13,14 @@
           <div class="brand-mark" aria-hidden="true">MS</div>
           <div>
             <h1>media-scout-mcp</h1>
-            <p class="subtitle">素材检索控制台</p>
+            <p class="subtitle" data-i18n="brand.subtitle">面向 AI 剪辑与创作的多源图片、视频与音频聚合检索服务</p>
           </div>
         </div>
         <div class="header-right">
-          <span id="service-meta" class="service-meta" aria-live="polite">连接中…</span>
-          <button id="header-refresh-btn" type="button" class="btn btn-ghost btn-sm" hidden>刷新</button>
-          <button id="logout-btn" type="button" class="btn btn-ghost btn-sm" hidden>退出登录</button>
+          <button id="lang-toggle-btn" type="button" class="btn btn-ghost btn-sm" aria-label="Switch language">EN</button>
+          <span id="service-meta" class="service-meta" aria-live="polite">…</span>
+          <button id="header-refresh-btn" type="button" class="btn btn-ghost btn-sm" data-i18n="action.refresh" hidden>刷新</button>
+          <button id="logout-btn" type="button" class="btn btn-ghost btn-sm" data-i18n="action.logout" hidden>退出登录</button>
         </div>
       </div>
 
@@ -34,7 +35,7 @@
             aria-selected="true"
             aria-controls="tab-panel-sources"
           >
-            数据源与插件
+            <span data-i18n="tab.sources">数据源与插件</span>
             <span id="tab-badge-sources" class="tab-badge">0</span>
           </button>
           <button
@@ -46,7 +47,7 @@
             aria-selected="false"
             aria-controls="tab-panel-mcp"
           >
-            MCP 接入与鉴权
+            <span data-i18n="tab.mcp">MCP 接入与鉴权</span>
           </button>
           <button
             type="button"
@@ -57,7 +58,7 @@
             aria-selected="false"
             aria-controls="tab-panel-security"
           >
-            安全防护
+            <span data-i18n="tab.security">安全防护</span>
             <span id="tab-badge-blacklist" class="tab-badge" hidden>0</span>
           </button>
           <button
@@ -69,7 +70,7 @@
             aria-selected="false"
             aria-controls="tab-panel-system"
           >
-            账号与系统
+            <span data-i18n="tab.system">账号与系统</span>
           </button>
         </div>
       </nav>
@@ -79,35 +80,35 @@
       <section id="auth-gate" class="auth-gate" aria-labelledby="auth-heading">
         <div class="card auth-card">
           <div class="section-head">
-            <h2 id="auth-heading">登录</h2>
+            <h2 id="auth-heading" data-i18n="auth.loginTitle">登录</h2>
           </div>
-          <p id="auth-mode-hint" class="hint">正在加载…</p>
+          <p id="auth-mode-hint" class="hint" data-i18n="auth.loading">正在加载…</p>
 
           <form id="password-login-form" class="stack-form" hidden>
             <div class="field">
-              <label for="login-username">管理员账号</label>
-              <input id="login-username" type="text" autocomplete="username" placeholder="输入管理员用户名" required />
+              <label for="login-username" data-i18n="auth.username">管理员账号</label>
+              <input id="login-username" type="text" autocomplete="username" data-i18n-placeholder="auth.usernamePh" placeholder="输入管理员用户名" required />
             </div>
             <div class="field">
-              <label for="login-password">管理员密码</label>
-              <input id="login-password" type="password" autocomplete="current-password" placeholder="输入管理员密码" required />
+              <label for="login-password" data-i18n="auth.password">管理员密码</label>
+              <input id="login-password" type="password" autocomplete="current-password" data-i18n-placeholder="auth.passwordPh" placeholder="输入管理员密码" required />
             </div>
             <div class="form-footer">
-              <button id="login-submit-btn" type="submit" class="btn btn-primary btn-block">登录</button>
+              <button id="login-submit-btn" type="submit" class="btn btn-primary btn-block" data-i18n="auth.loginBtn">登录</button>
             </div>
           </form>
 
           <form id="setup-admin-form" class="stack-form" hidden>
             <div class="field">
-              <label for="setup-username">设置管理员用户名</label>
-              <input id="setup-username" type="text" autocomplete="username" placeholder="用户名" required />
+              <label for="setup-username" data-i18n="auth.setupUsername">设置管理员用户名</label>
+              <input id="setup-username" type="text" autocomplete="username" data-i18n-placeholder="auth.setupUsernamePh" placeholder="用户名" required />
             </div>
             <div class="field">
-              <label for="setup-password">管理员密码</label>
-              <input id="setup-password" type="password" autocomplete="new-password" placeholder="至少 8 位" required />
+              <label for="setup-password" data-i18n="auth.setupPassword">管理员密码</label>
+              <input id="setup-password" type="password" autocomplete="new-password" data-i18n-placeholder="auth.setupPasswordPh" placeholder="至少 8 位" required />
             </div>
             <div class="form-footer">
-              <button id="setup-submit-btn" type="submit" class="btn btn-primary btn-block">创建并登录</button>
+              <button id="setup-submit-btn" type="submit" class="btn btn-primary btn-block" data-i18n="auth.setupBtn">创建并登录</button>
             </div>
           </form>
 
@@ -127,35 +128,36 @@
         >
           <div class="kpi-grid">
             <div class="kpi-card">
-              <span class="kpi-label">已启用数据源</span>
+              <span class="kpi-label" data-i18n="kpi.sources">已启用数据源</span>
               <strong id="kpi-sources-active" class="kpi-value">-</strong>
-              <span id="kpi-sources-total" class="kpi-sub">共 - 个源</span>
+              <span id="kpi-sources-total" class="kpi-sub">-</span>
             </div>
             <div class="kpi-card">
-              <span class="kpi-label">活跃图片插件</span>
+              <span class="kpi-label" data-i18n="kpi.images">活跃图片插件</span>
               <strong id="kpi-images-active" class="kpi-value">-</strong>
               <span class="kpi-sub">search_images</span>
             </div>
             <div class="kpi-card">
-              <span class="kpi-label">活跃视频插件</span>
+              <span class="kpi-label" data-i18n="kpi.videos">活跃视频插件</span>
               <strong id="kpi-videos-active" class="kpi-value">-</strong>
               <span class="kpi-sub">search_videos</span>
             </div>
             <div class="kpi-card">
-              <span class="kpi-label">活跃音频插件</span>
+              <span class="kpi-label" data-i18n="kpi.audio">活跃音频插件</span>
               <strong id="kpi-audio-active" class="kpi-value">-</strong>
               <span class="kpi-sub">search_audio</span>
             </div>
           </div>
 
           <div class="toolbar card">
-            <div class="filter-chips" role="group" aria-label="按分类筛选数据源">
-              <button type="button" class="chip is-active" data-filter="all">全部</button>
-              <button type="button" class="chip" data-filter="images">图片</button>
-              <button type="button" class="chip" data-filter="videos">视频</button>
-              <button type="button" class="chip" data-filter="audio">音频</button>
-              <button type="button" class="chip" data-filter="keyed">需 API Key</button>
-              <button type="button" class="chip" data-filter="keyless">免 Key</button>
+            <div class="filter-chips" role="group" aria-label="Filter sources">
+              <button type="button" class="chip is-active" data-filter="all" data-i18n="filter.all">全部</button>
+              <button type="button" class="chip" data-filter="images" data-i18n="filter.images">图片</button>
+              <button type="button" class="chip" data-filter="videos" data-i18n="filter.videos">视频</button>
+              <button type="button" class="chip" data-filter="audio" data-i18n="filter.audio">音频</button>
+              <button type="button" class="chip" data-filter="keyless" data-i18n="filter.keyless">免 Key</button>
+              <button type="button" class="chip" data-filter="keyed" data-i18n="filter.keyed">需 API Key</button>
+              <button type="button" class="chip" data-filter="paid" data-i18n="filter.paid">付费 API</button>
             </div>
 
             <div class="toolbar-right">
@@ -163,10 +165,11 @@
                 id="source-search-input"
                 type="search"
                 class="search-input"
+                data-i18n-placeholder="filter.searchPh"
                 placeholder="筛选数据源名称…"
-                aria-label="筛选数据源名称"
+                aria-label="Filter sources"
               />
-              <button id="save-toggles-btn" type="button" class="btn btn-primary" disabled>
+              <button id="save-toggles-btn" type="button" class="btn btn-primary" data-i18n="action.saveToggles" disabled>
                 保存开关变更
               </button>
             </div>
@@ -188,39 +191,37 @@
           <div class="two-col-grid">
             <div class="card">
               <div class="section-head">
-                <h2>MCP 鉴权与端点设置</h2>
+                <h2 data-i18n="mcp.title">MCP 鉴权与端点设置</h2>
                 <span class="badge badge-ok">Streamable HTTP</span>
               </div>
-              <p class="hint">
-                配置客户端连接地址与鉴权凭据。
-              </p>
+              <p class="hint" data-i18n="mcp.hint">配置客户端连接地址与鉴权凭据。</p>
 
               <form id="mcp-auth-form" class="stack-form">
                 <div class="field">
-                  <label for="mcp-endpoint-input">MCP 服务地址</label>
+                  <label for="mcp-endpoint-input" data-i18n="mcp.endpoint">MCP 服务地址</label>
                   <div class="inline-actions">
-                    <input id="mcp-endpoint-input" type="text" placeholder="https://your-worker.workers.dev/mcp" />
-                    <button id="copy-endpoint-btn" type="button" class="btn btn-secondary btn-sm">复制</button>
+                    <input id="mcp-endpoint-input" type="text" placeholder="https://your-endpoint/mcp" />
+                    <button id="copy-endpoint-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="action.copy">复制</button>
                   </div>
                 </div>
 
                 <div class="field">
                   <label for="mcp-token-field">Bearer Token</label>
                   <div class="inline-actions">
-                    <input id="mcp-token-field" type="text" autocomplete="off" placeholder="留空则不启用" />
-                    <button id="gen-mcp-token-btn" type="button" class="btn btn-secondary btn-sm">随机生成</button>
-                    <button id="copy-mcp-token-btn" type="button" class="btn btn-secondary btn-sm">复制</button>
+                    <input id="mcp-token-field" type="text" autocomplete="off" data-i18n-placeholder="mcp.tokenPh" placeholder="留空则不启用" />
+                    <button id="gen-mcp-token-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="action.generate">随机生成</button>
+                    <button id="copy-mcp-token-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="action.copy">复制</button>
                   </div>
                 </div>
 
                 <hr class="section-divider" />
 
                 <div class="field">
-                  <label for="oauth-client-id-field">OAuth 2.0 客户端 ID</label>
+                  <label for="oauth-client-id-field" data-i18n="mcp.oauthId">OAuth 2.0 客户端 ID</label>
                   <div class="inline-actions">
                     <input id="oauth-client-id-field" type="text" autocomplete="off" placeholder="ms_..." />
-                    <button id="gen-oauth-id-btn" type="button" class="btn btn-secondary btn-sm">随机生成</button>
-                    <button id="copy-oauth-id-btn" type="button" class="btn btn-secondary btn-sm">复制</button>
+                    <button id="gen-oauth-id-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="action.generate">随机生成</button>
+                    <button id="copy-oauth-id-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="action.copy">复制</button>
                   </div>
                 </div>
 
@@ -228,14 +229,14 @@
                   <label for="oauth-client-secret-field">OAuth 2.0 Client Secret</label>
                   <div class="inline-actions">
                     <input id="oauth-client-secret-field" type="text" autocomplete="off" placeholder="Client Secret" />
-                    <button id="gen-oauth-secret-btn" type="button" class="btn btn-secondary btn-sm">随机生成</button>
-                    <button id="copy-oauth-secret-btn" type="button" class="btn btn-secondary btn-sm">复制</button>
+                    <button id="gen-oauth-secret-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="action.generate">随机生成</button>
+                    <button id="copy-oauth-secret-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="action.copy">复制</button>
                   </div>
                 </div>
 
                 <div class="form-footer">
-                  <button id="save-auth-btn" type="submit" class="btn btn-primary">保存 MCP 鉴权设置</button>
-                  <button id="clear-oauth-btn" type="button" class="btn btn-ghost">关闭并清空 OAuth</button>
+                  <button id="save-auth-btn" type="submit" class="btn btn-primary" data-i18n="mcp.saveBtn">保存 MCP 鉴权设置</button>
+                  <button id="clear-oauth-btn" type="button" class="btn btn-ghost" data-i18n="mcp.clearOauth">关闭并清空 OAuth</button>
                   <span id="auth-save-msg" class="banner" role="status" aria-live="polite"></span>
                 </div>
               </form>
@@ -243,19 +244,17 @@
 
             <div class="card">
               <div class="section-head">
-                <h2>Agent 客户端一键配置</h2>
-                <button id="copy-agent-json-btn" type="button" class="btn btn-primary btn-sm">一键复制 JSON</button>
+                <h2 data-i18n="mcp.clientConfig">Agent 客户端配置</h2>
+                <button id="copy-agent-json-btn" type="button" class="btn btn-primary btn-sm" data-i18n="mcp.copyJson">一键复制 JSON</button>
               </div>
-              <p class="hint">
-                复制以下配置到 MCP 客户端，修改左侧内容将实时同步。
-              </p>
+              <p class="hint" data-i18n="mcp.clientHint">复制以下配置到 MCP 客户端，修改左侧内容将实时同步。</p>
               <pre id="agent-json-pre" class="code-block" tabindex="0"></pre>
 
               <div class="info-callout">
-                <h3>OAuth 2.0 端点</h3>
+                <h3 data-i18n="mcp.oauthEndpoints">OAuth 2.0 端点</h3>
                 <ul class="compact-list">
-                  <li>自动发现：<code>/.well-known/oauth-authorization-server</code></li>
-                  <li>授权：<code>/oauth/authorize</code> · 令牌：<code>/oauth/token</code></li>
+                  <li><span data-i18n="mcp.discovery">自动发现</span>：<code>/.well-known/oauth-authorization-server</code></li>
+                  <li><span data-i18n="mcp.authorize">授权</span>：<code>/oauth/authorize</code> · <span data-i18n="mcp.tokenEndpoint">令牌</span>：<code>/oauth/token</code></li>
                 </ul>
               </div>
             </div>
@@ -273,18 +272,16 @@
           <div class="two-col-grid security-layout">
             <div class="card">
               <div class="section-head">
-                <h2>防护策略</h2>
-                <span id="client-ip-hint" class="badge badge-off">当前 IP：检测中</span>
+                <h2 data-i18n="sec.policyTitle">防护策略</h2>
+                <span id="client-ip-hint" class="badge badge-off">-</span>
               </div>
-              <p class="hint">
-                配置基础访问防护与黑名单规则。
-              </p>
+              <p class="hint" data-i18n="sec.policyHint">配置基础访问防护与黑名单规则。</p>
 
               <form id="security-policy-form" class="stack-form">
                 <label class="switch-card" for="security_block_crawlers">
                   <div class="switch-card-text">
-                    <strong>反爬虫与敏感路径拦截</strong>
-                    <span>拦截常见漏洞扫描器 UA 及敏感探测路径</span>
+                    <strong data-i18n="sec.crawlers">反爬虫与敏感路径拦截</strong>
+                    <span data-i18n="sec.crawlersDesc">拦截常见漏洞扫描器 UA 及敏感探测路径</span>
                   </div>
                   <input id="security_block_crawlers" type="checkbox" class="switch-input" />
                 </label>
@@ -292,13 +289,13 @@
                 <div class="policy-box">
                   <label class="switch-card plain" for="security_rate_limit_enabled">
                     <div class="switch-card-text">
-                      <strong>单 IP 频率限制</strong>
-                      <span>限制单个 IP 每分钟的请求次数</span>
+                      <strong data-i18n="sec.rateLimit">单 IP 频率限制</strong>
+                      <span data-i18n="sec.rateLimitDesc">限制单个 IP 每分钟的请求次数</span>
                     </div>
                     <input id="security_rate_limit_enabled" type="checkbox" class="switch-input" />
                   </label>
                   <div class="field compact-field">
-                    <label for="security_rate_limit_rpm">每分钟上限 (RPM)</label>
+                    <label for="security_rate_limit_rpm" data-i18n="sec.rpm">每分钟上限 (RPM)</label>
                     <input id="security_rate_limit_rpm" type="number" min="10" max="6000" value="120" />
                   </div>
                 </div>
@@ -306,25 +303,25 @@
                 <div class="policy-box">
                   <label class="switch-card plain" for="security_bruteforce_enabled">
                     <div class="switch-card-text">
-                      <strong>防爆破自动拉黑</strong>
-                      <span>认证连续失败达到阈值后临时封禁该 IP</span>
+                      <strong data-i18n="sec.bruteforce">防爆破自动拉黑</strong>
+                      <span data-i18n="sec.bruteforceDesc">认证连续失败达到阈值后临时封禁该 IP</span>
                     </div>
                     <input id="security_bruteforce_enabled" type="checkbox" class="switch-input" />
                   </label>
                   <div class="inline-two-fields">
                     <div class="field">
-                      <label for="security_bruteforce_max_failures">10 分钟内失败阈值</label>
+                      <label for="security_bruteforce_max_failures" data-i18n="sec.maxFailures">10 分钟内失败阈值</label>
                       <input id="security_bruteforce_max_failures" type="number" min="2" max="50" value="5" />
                     </div>
                     <div class="field">
-                      <label for="security_bruteforce_ban_sec">封禁时长 (秒)</label>
+                      <label for="security_bruteforce_ban_sec" data-i18n="sec.banSec">封禁时长 (秒)</label>
                       <input id="security_bruteforce_ban_sec" type="number" min="60" max="604800" value="1800" />
                     </div>
                   </div>
                 </div>
 
                 <div class="form-footer">
-                  <button id="save-security-btn" type="submit" class="btn btn-primary">保存防护策略</button>
+                  <button id="save-security-btn" type="submit" class="btn btn-primary" data-i18n="sec.savePolicy">保存防护策略</button>
                   <span id="security-save-msg" class="banner" role="status" aria-live="polite"></span>
                 </div>
               </form>
@@ -332,30 +329,30 @@
 
             <div class="card">
               <div class="section-head">
-                <h2>IP 黑名单管理</h2>
-                <span id="blacklist-count-badge" class="badge badge-off">0 条记录</span>
+                <h2 data-i18n="sec.blacklistTitle">IP 黑名单管理</h2>
+                <span id="blacklist-count-badge" class="badge badge-off">0</span>
               </div>
 
               <form id="blacklist-add-form" class="blacklist-add-grid">
                 <div class="field">
-                  <label for="blacklist-ip-input">封禁 IP 或 IPv4 CIDR</label>
-                  <input id="blacklist-ip-input" type="text" placeholder="203.0.113.5 或 198.51.100.0/24" required />
+                  <label for="blacklist-ip-input" data-i18n="sec.ipLabel">IP 或 IPv4 CIDR</label>
+                  <input id="blacklist-ip-input" type="text" placeholder="203.0.113.5 / 198.51.100.0/24" required />
                 </div>
                 <div class="field">
-                  <label for="blacklist-reason-input">封禁原因</label>
-                  <input id="blacklist-reason-input" type="text" placeholder="恶意扫描 / 滥用请求" />
+                  <label for="blacklist-reason-input" data-i18n="sec.reasonLabel">封禁原因</label>
+                  <input id="blacklist-reason-input" type="text" data-i18n-placeholder="sec.reasonPh" placeholder="恶意扫描 / 滥用请求" />
                 </div>
                 <div class="field">
-                  <label for="blacklist-ttl-select">时长</label>
+                  <label for="blacklist-ttl-select" data-i18n="sec.ttlLabel">时长</label>
                   <select id="blacklist-ttl-select">
-                    <option value="0">永久封禁</option>
-                    <option value="1800">30 分钟</option>
-                    <option value="86400">24 小时</option>
-                    <option value="604800">7 天</option>
+                    <option value="0" data-i18n="sec.ttlForever">永久封禁</option>
+                    <option value="1800" data-i18n="sec.ttl30m">30 分钟</option>
+                    <option value="86400" data-i18n="sec.ttl24h">24 小时</option>
+                    <option value="604800" data-i18n="sec.ttl7d">7 天</option>
                   </select>
                 </div>
                 <div class="auth-actions">
-                  <button id="add-blacklist-btn" type="submit" class="btn btn-secondary">加入黑名单</button>
+                  <button id="add-blacklist-btn" type="submit" class="btn btn-secondary" data-i18n="sec.addBtn">加入黑名单</button>
                 </div>
               </form>
               <p id="blacklist-msg" class="banner" role="status" aria-live="polite"></p>
@@ -364,11 +361,11 @@
                 <table>
                   <thead>
                     <tr>
-                      <th scope="col">IP / 网段</th>
-                      <th scope="col">来源</th>
-                      <th scope="col">原因</th>
-                      <th scope="col">有效期</th>
-                      <th scope="col">操作</th>
+                      <th scope="col" data-i18n="sec.colIp">IP / 网段</th>
+                      <th scope="col" data-i18n="sec.colSource">来源</th>
+                      <th scope="col" data-i18n="sec.colReason">原因</th>
+                      <th scope="col" data-i18n="sec.colExpiry">有效期</th>
+                      <th scope="col" data-i18n="sec.colAction">操作</th>
                     </tr>
                   </thead>
                   <tbody id="blacklist-tbody"></tbody>
@@ -389,28 +386,26 @@
           <div class="two-col-grid">
             <div class="card">
               <div class="section-head">
-                <h2>后台管理员账号</h2>
-                <span id="account-mode-badge" class="badge badge-off">检测中</span>
+                <h2 data-i18n="sys.accountTitle">后台管理员账号</h2>
+                <span id="account-mode-badge" class="badge badge-off">-</span>
               </div>
-              <p id="account-hint" class="hint">
-                修改当前后台管理员的用户名与密码。
-              </p>
+              <p id="account-hint" class="hint" data-i18n="sys.accountHint">修改当前后台管理员的用户名与密码。</p>
 
               <form id="account-form" class="stack-form">
                 <div id="current-pass-wrap" class="field" hidden>
-                  <label for="account-current-password">当前密码</label>
-                  <input id="account-current-password" type="password" autocomplete="current-password" placeholder="输入当前密码" />
+                  <label for="account-current-password" data-i18n="sys.curPass">当前密码</label>
+                  <input id="account-current-password" type="password" autocomplete="current-password" data-i18n-placeholder="sys.curPassPh" placeholder="输入当前密码" />
                 </div>
                 <div class="field">
-                  <label for="account-username">管理员用户名</label>
-                  <input id="account-username" type="text" autocomplete="username" placeholder="用户名" required />
+                  <label for="account-username" data-i18n="sys.username">管理员用户名</label>
+                  <input id="account-username" type="text" autocomplete="username" data-i18n-placeholder="auth.setupUsernamePh" placeholder="用户名" required />
                 </div>
                 <div class="field">
-                  <label for="account-password">新密码</label>
-                  <input id="account-password" type="password" autocomplete="new-password" placeholder="至少 8 位" required />
+                  <label for="account-password" data-i18n="sys.newPass">新密码</label>
+                  <input id="account-password" type="password" autocomplete="new-password" data-i18n-placeholder="auth.setupPasswordPh" placeholder="至少 8 位" required />
                 </div>
                 <div class="form-footer">
-                  <button id="save-account-btn" type="submit" class="btn btn-primary">保存管理员账号密码</button>
+                  <button id="save-account-btn" type="submit" class="btn btn-primary" data-i18n="sys.saveAccount">保存管理员账号密码</button>
                   <span id="account-msg" class="banner" role="status" aria-live="polite"></span>
                 </div>
               </form>
@@ -418,33 +413,29 @@
 
             <div class="card">
               <div class="section-head">
-                <h2>运行环境与会话</h2>
+                <h2 data-i18n="sys.envTitle">运行状态与会话</h2>
               </div>
               <dl id="system-info-list" class="meta-dl">
                 <div class="meta-row">
-                  <dt>服务名称</dt>
+                  <dt data-i18n="sys.service">服务名称</dt>
                   <dd id="sys-service">-</dd>
                 </div>
                 <div class="meta-row">
-                  <dt>版本号</dt>
+                  <dt data-i18n="sys.version">版本号</dt>
                   <dd id="sys-version">-</dd>
                 </div>
                 <div class="meta-row">
-                  <dt>存储引擎</dt>
-                  <dd id="sys-storage">-</dd>
-                </div>
-                <div class="meta-row">
-                  <dt>鉴权模式</dt>
+                  <dt data-i18n="sys.authMode">鉴权模式</dt>
                   <dd id="sys-auth-mode">-</dd>
                 </div>
                 <div class="meta-row">
-                  <dt>当前来访 IP</dt>
+                  <dt data-i18n="sys.clientIp">当前来访 IP</dt>
                   <dd id="sys-client-ip">-</dd>
                 </div>
               </dl>
 
               <div class="form-footer">
-                <button id="sys-logout-btn" type="button" class="btn btn-secondary" hidden>退出当前会话</button>
+                <button id="sys-logout-btn" type="button" class="btn btn-secondary" data-i18n="sys.logoutBtn" hidden>退出当前会话</button>
               </div>
             </div>
           </div>

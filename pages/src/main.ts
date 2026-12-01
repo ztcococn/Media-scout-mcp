@@ -94,13 +94,20 @@ interface ErrorResponse {
   error?: string;
 }
 
+type Lang = "zh" | "en";
 type TabId = "sources" | "mcp" | "security" | "system";
-type FilterKind = "all" | "images" | "videos" | "audio" | "keyed" | "keyless";
+type FilterKind = "all" | "images" | "videos" | "audio" | "keyless" | "keyed" | "paid";
 
 interface SourceKeyMeta {
   configKey: string;
   envName: string;
   label: string;
+}
+
+interface SourceInfoMeta {
+  paid: boolean;
+  zh: { title: string; desc: string; license: string };
+  en: { title: string; desc: string; license: string };
 }
 
 interface UnifiedSourceItem {
@@ -109,10 +116,253 @@ interface UnifiedSourceItem {
   toggles: PluginToggleEntry[];
   categories: ("images" | "videos" | "audio")[];
   keyMeta: SourceKeyMeta | undefined;
+  infoMeta: SourceInfoMeta | undefined;
 }
 
 const ENDPOINT_STORAGE_KEY = "ms_mcp_url";
+const LANG_STORAGE_KEY = "ms_lang";
 const VALID_TABS: readonly TabId[] = ["sources", "mcp", "security", "system"];
+
+const I18N: Record<Lang, Record<string, string>> = {
+  zh: {
+    "brand.subtitle": "面向 AI 剪辑与创作的多源图片、视频与音频聚合检索服务",
+    "action.refresh": "刷新",
+    "action.logout": "退出登录",
+    "action.copy": "复制",
+    "action.copied": "已复制",
+    "action.copyFailed": "复制失败",
+    "action.generate": "随机生成",
+    "action.saveToggles": "保存开关变更",
+    "action.saveKey": "保存 Key",
+    "action.clear": "清空",
+    "action.probe": "连通性测试",
+    "action.probing": "探测中…",
+    "action.unban": "解封",
+    "tab.sources": "数据源与插件",
+    "tab.mcp": "MCP 接入与鉴权",
+    "tab.security": "安全防护",
+    "tab.system": "账号与系统",
+    "auth.loginTitle": "登录",
+    "auth.setupTitle": "初始化管理员",
+    "auth.loginHint": "请输入管理员账号与密码。",
+    "auth.setupHint": "请设置管理员账号与密码。",
+    "auth.loading": "正在加载…",
+    "auth.username": "管理员账号",
+    "auth.usernamePh": "输入管理员用户名",
+    "auth.password": "管理员密码",
+    "auth.passwordPh": "输入管理员密码",
+    "auth.loginBtn": "登录",
+    "auth.setupUsername": "设置管理员用户名",
+    "auth.setupUsernamePh": "用户名",
+    "auth.setupPassword": "管理员密码",
+    "auth.setupPasswordPh": "至少 8 位",
+    "auth.setupBtn": "创建并登录",
+    "kpi.sources": "已启用数据源",
+    "kpi.images": "活跃图片插件",
+    "kpi.videos": "活跃视频插件",
+    "kpi.audio": "活跃音频插件",
+    "filter.all": "全部",
+    "filter.images": "图片",
+    "filter.videos": "视频",
+    "filter.audio": "音频",
+    "filter.keyless": "免 Key",
+    "filter.keyed": "需 API Key",
+    "filter.paid": "付费 API",
+    "filter.searchPh": "筛选数据源名称…",
+    "source.empty": "没有匹配的数据源，请调整筛选条件。",
+    "source.emptyPaid": "当前尚未接入付费商业 API 渠道，可在后端插件目录扩展 Freepik、Shutterstock、Storyblocks 等付费源。",
+    "source.running": "运行中",
+    "source.missingKey": "缺 API Key",
+    "source.stopped": "已停用",
+    "source.anonKey": "匿名/待配 Key",
+    "source.keylessNote": "免 API Key 公共数据源",
+    "source.keyPh": "输入 API Key",
+    "source.enterKey": "请先输入 API Key",
+    "source.catSearch": "检索",
+    "source.pending": "待保存",
+    "source.off": "关闭",
+    "source.active": "生效",
+    "mcp.title": "MCP 鉴权与端点设置",
+    "mcp.hint": "配置客户端连接地址与鉴权凭据。",
+    "mcp.endpoint": "MCP 服务地址",
+    "mcp.tokenPh": "留空则不启用",
+    "mcp.oauthId": "OAuth 2.0 客户端 ID",
+    "mcp.saveBtn": "保存 MCP 鉴权设置",
+    "mcp.clearOauth": "关闭并清空 OAuth",
+    "mcp.clientConfig": "Agent 客户端配置",
+    "mcp.copyJson": "一键复制 JSON",
+    "mcp.clientHint": "复制以下配置到 MCP 客户端，修改左侧内容将实时同步。",
+    "mcp.oauthEndpoints": "OAuth 2.0 端点",
+    "mcp.discovery": "自动发现",
+    "mcp.authorize": "授权",
+    "mcp.tokenEndpoint": "令牌",
+    "sec.policyTitle": "防护策略",
+    "sec.policyHint": "配置基础访问防护与黑名单规则。",
+    "sec.crawlers": "反爬虫与敏感路径拦截",
+    "sec.crawlersDesc": "拦截常见漏洞扫描器 UA 及敏感探测路径",
+    "sec.rateLimit": "单 IP 频率限制",
+    "sec.rateLimitDesc": "限制单个 IP 每分钟的请求次数",
+    "sec.rpm": "每分钟上限 (RPM)",
+    "sec.bruteforce": "防爆破自动拉黑",
+    "sec.bruteforceDesc": "认证连续失败达到阈值后临时封禁该 IP",
+    "sec.maxFailures": "10 分钟内失败阈值",
+    "sec.banSec": "封禁时长 (秒)",
+    "sec.savePolicy": "保存防护策略",
+    "sec.blacklistTitle": "IP 黑名单管理",
+    "sec.ipLabel": "IP 或 IPv4 CIDR",
+    "sec.reasonLabel": "封禁原因",
+    "sec.reasonPh": "恶意扫描 / 滥用请求",
+    "sec.ttlLabel": "时长",
+    "sec.ttlForever": "永久封禁",
+    "sec.ttl30m": "30 分钟",
+    "sec.ttl24h": "24 小时",
+    "sec.ttl7d": "7 天",
+    "sec.addBtn": "加入黑名单",
+    "sec.colIp": "IP / 网段",
+    "sec.colSource": "来源",
+    "sec.colReason": "原因",
+    "sec.colExpiry": "有效期",
+    "sec.colAction": "操作",
+    "sec.emptyBlacklist": "当前黑名单为空",
+    "sec.srcAuto": "自动防爆破",
+    "sec.srcManual": "手动封禁",
+    "sys.accountTitle": "后台管理员账号",
+    "sys.accountHint": "修改当前后台管理员的用户名与密码。",
+    "sys.curPass": "当前密码",
+    "sys.curPassPh": "输入当前密码",
+    "sys.username": "管理员用户名",
+    "sys.newPass": "新密码",
+    "sys.saveAccount": "保存管理员账号密码",
+    "sys.envTitle": "运行状态与会话",
+    "sys.service": "服务名称",
+    "sys.version": "版本号",
+    "sys.authMode": "鉴权模式",
+    "sys.clientIp": "当前来访 IP",
+    "sys.logoutBtn": "退出当前会话",
+    "msg.saving": "正在保存…",
+    "msg.saved": "已保存，立即生效",
+    "msg.loggedOut": "未登录"
+  },
+  en: {
+    "brand.subtitle": "Multi-source image, video & audio search service for AI editing and content creation",
+    "action.refresh": "Refresh",
+    "action.logout": "Sign Out",
+    "action.copy": "Copy",
+    "action.copied": "Copied",
+    "action.copyFailed": "Failed",
+    "action.generate": "Generate",
+    "action.saveToggles": "Save Changes",
+    "action.saveKey": "Save Key",
+    "action.clear": "Clear",
+    "action.probe": "Test",
+    "action.probing": "Testing…",
+    "action.unban": "Unban",
+    "tab.sources": "Sources & Plugins",
+    "tab.mcp": "MCP & Auth",
+    "tab.security": "Security",
+    "tab.system": "Account & System",
+    "auth.loginTitle": "Sign In",
+    "auth.setupTitle": "Initialize Admin",
+    "auth.loginHint": "Enter your administrator username and password.",
+    "auth.setupHint": "Create an administrator account to continue.",
+    "auth.loading": "Loading…",
+    "auth.username": "Username",
+    "auth.usernamePh": "Admin username",
+    "auth.password": "Password",
+    "auth.passwordPh": "Admin password",
+    "auth.loginBtn": "Sign In",
+    "auth.setupUsername": "Admin Username",
+    "auth.setupUsernamePh": "Username",
+    "auth.setupPassword": "Password",
+    "auth.setupPasswordPh": "At least 8 characters",
+    "auth.setupBtn": "Create & Sign In",
+    "kpi.sources": "Active Sources",
+    "kpi.images": "Image Plugins",
+    "kpi.videos": "Video Plugins",
+    "kpi.audio": "Audio Plugins",
+    "filter.all": "All",
+    "filter.images": "Images",
+    "filter.videos": "Videos",
+    "filter.audio": "Audio",
+    "filter.keyless": "Keyless",
+    "filter.keyed": "API Key",
+    "filter.paid": "Paid API",
+    "filter.searchPh": "Filter sources…",
+    "source.empty": "No matching sources. Adjust your filters.",
+    "source.emptyPaid": "No paid commercial API sources configured yet. You can add plugins such as Freepik, Shutterstock, or Storyblocks.",
+    "source.running": "Active",
+    "source.missingKey": "Key Required",
+    "source.stopped": "Disabled",
+    "source.anonKey": "Anon / Optional Key",
+    "source.keylessNote": "Keyless public source",
+    "source.keyPh": "Enter API Key",
+    "source.enterKey": "Please enter an API Key",
+    "source.catSearch": "Search",
+    "source.pending": "Unsaved",
+    "source.off": "Off",
+    "source.active": "Active",
+    "mcp.title": "MCP Endpoint & Credentials",
+    "mcp.hint": "Configure your MCP endpoint and authentication credentials.",
+    "mcp.endpoint": "MCP Endpoint URL",
+    "mcp.tokenPh": "Leave blank to disable",
+    "mcp.oauthId": "OAuth 2.0 Client ID",
+    "mcp.saveBtn": "Save Auth Settings",
+    "mcp.clearOauth": "Clear OAuth",
+    "mcp.clientConfig": "Agent Client JSON",
+    "mcp.copyJson": "Copy JSON",
+    "mcp.clientHint": "Copy into your MCP client; updates live as you edit.",
+    "mcp.oauthEndpoints": "OAuth 2.0 Endpoints",
+    "mcp.discovery": "Discovery",
+    "mcp.authorize": "Authorize",
+    "mcp.tokenEndpoint": "Token",
+    "sec.policyTitle": "Protection Policy",
+    "sec.policyHint": "Configure basic access protection and rate limits.",
+    "sec.crawlers": "Block Scanners & Trap Paths",
+    "sec.crawlersDesc": "Block known vulnerability scanners and sensitive probe paths",
+    "sec.rateLimit": "Per-IP Rate Limiting",
+    "sec.rateLimitDesc": "Limit maximum requests per minute for a single IP",
+    "sec.rpm": "Requests / Minute (RPM)",
+    "sec.bruteforce": "Auto-Ban Brute Force",
+    "sec.bruteforceDesc": "Temporarily ban IPs after repeated auth failures",
+    "sec.maxFailures": "Max Failures (10 min)",
+    "sec.banSec": "Ban Duration (sec)",
+    "sec.savePolicy": "Save Policy",
+    "sec.blacklistTitle": "IP Blacklist",
+    "sec.ipLabel": "IP or IPv4 CIDR",
+    "sec.reasonLabel": "Reason",
+    "sec.reasonPh": "Scanner / abuse",
+    "sec.ttlLabel": "Duration",
+    "sec.ttlForever": "Permanent",
+    "sec.ttl30m": "30 Minutes",
+    "sec.ttl24h": "24 Hours",
+    "sec.ttl7d": "7 Days",
+    "sec.addBtn": "Add to Blacklist",
+    "sec.colIp": "IP / CIDR",
+    "sec.colSource": "Source",
+    "sec.colReason": "Reason",
+    "sec.colExpiry": "Expires",
+    "sec.colAction": "Action",
+    "sec.emptyBlacklist": "Blacklist is empty",
+    "sec.srcAuto": "Auto Ban",
+    "sec.srcManual": "Manual",
+    "sys.accountTitle": "Admin Account",
+    "sys.accountHint": "Update the console administrator username and password.",
+    "sys.curPass": "Current Password",
+    "sys.curPassPh": "Enter current password",
+    "sys.username": "Username",
+    "sys.newPass": "New Password",
+    "sys.saveAccount": "Save Account",
+    "sys.envTitle": "Service & Session",
+    "sys.service": "Service",
+    "sys.version": "Version",
+    "sys.authMode": "Auth Mode",
+    "sys.clientIp": "Client IP",
+    "sys.logoutBtn": "Sign Out",
+    "msg.saving": "Saving…",
+    "msg.saved": "Saved and applied",
+    "msg.loggedOut": "Signed out"
+  }
+};
 
 const SOURCE_KEY_MAP: Record<string, SourceKeyMeta> = {
   pexels: { configKey: "pexels_api_key", envName: "PEXELS_API_KEY", label: "Pexels API Key" },
@@ -122,18 +372,121 @@ const SOURCE_KEY_MAP: Record<string, SourceKeyMeta> = {
   coverr: { configKey: "coverr_api_key", envName: "COVERR_API_KEY", label: "Coverr API Key" }
 };
 
-const CATEGORY_LABELS: Record<"images" | "videos" | "audio", string> = {
-  images: "图片",
-  videos: "视频",
-  audio: "音频"
+const SOURCE_INFO_MAP: Record<string, SourceInfoMeta> = {
+  pexels: {
+    paid: false,
+    zh: { title: "Pexels", desc: "高质量实拍摄影图与高清/4K 视频 B-roll 库，适合短视频与宣传片。", license: "Pexels License · 可商用免署名 · 免费 API Key" },
+    en: { title: "Pexels", desc: "High-resolution stock photography and HD/4K video B-roll for creators.", license: "Pexels License · Commercial free · Free API Key" }
+  },
+  pixabay: {
+    paid: false,
+    zh: { title: "Pixabay", desc: "综合摄影、插画、矢量图与视频素材库，中文与英文检索均友好。", license: "Pixabay License · 可商用免署名 · 免费 API Key" },
+    en: { title: "Pixabay", desc: "Photos, illustrations, vectors, and stock video clips.", license: "Pixabay License · Commercial free · Free API Key" }
+  },
+  unsplash: {
+    paid: false,
+    zh: { title: "Unsplash", desc: "电影感与生活方式高清摄影图库，适合封面图与视觉背景。", license: "Unsplash License · 可商用免署名 · 免费 API Key" },
+    en: { title: "Unsplash", desc: "Curated editorial and lifestyle photography library.", license: "Unsplash License · Commercial free · Free API Key" }
+  },
+  openverse: {
+    paid: false,
+    zh: { title: "Openverse", desc: "聚合全球 Creative Commons 开放授权图片与音频素材。", license: "CC 协议（按单条素材署名要求）· 音频免 Key，图片建议配 Key" },
+    en: { title: "Openverse", desc: "Openly licensed Creative Commons images and audio tracks.", license: "CC licenses (check attribution) · Keyless audio, key recommended for images" }
+  },
+  coverr: {
+    paid: false,
+    zh: { title: "Coverr", desc: "精选高质量电影感视频空镜与背景音乐（BGM）。", license: "Coverr License · 免费档可商用但需署名 · 需 API Key" },
+    en: { title: "Coverr", desc: "Curated cinematic stock videos and background music.", license: "Coverr License · Commercial allowed (free tier requires attribution)" }
+  },
+  wikimedia: {
+    paid: false,
+    zh: { title: "Wikimedia Commons", desc: "维基媒体共享资源库，涵盖历史资料、科普图、视频与 OGG/MP3 音频。", license: "CC / Public Domain · 免 Key 即用" },
+    en: { title: "Wikimedia Commons", desc: "Open repository of educational media, historical photos, video, and audio.", license: "CC / Public Domain · Keyless" }
+  },
+  cn_web: {
+    paid: false,
+    zh: { title: "中文网页图片聚合", desc: "聚合 Bing 中国、百度、搜狗、360 图片搜索，适合中文热点与本地实体配图。", license: "网页公开抓取（非商用）· 商用前请核实原站版权" },
+    en: { title: "CN Web Image Search", desc: "Aggregates Bing CN, Baidu, Sogou, and 360 image search for Chinese keywords.", license: "Non-commercial web search · Verify origin copyright before publishing" }
+  },
+  nasa: {
+    paid: false,
+    zh: { title: "NASA 媒体库", desc: "美国宇航局官方太空、地球、火箭与天文高清图片及视频。", license: "Public Domain (NASA) · 公版免费 · 免 Key" },
+    en: { title: "NASA Image & Video Library", desc: "Official NASA space, astronomy, and Earth imagery and footage.", license: "Public Domain · Keyless" }
+  },
+  archive: {
+    paid: false,
+    zh: { title: "Internet Archive", desc: "互联网档案馆 Prelinger 复古影像、纪录片与历史资料视频库。", license: "Public Domain · 可商用 · 免 Key" },
+    en: { title: "Internet Archive", desc: "Vintage Prelinger films, archival footage, and historical video clips.", license: "Public Domain · Keyless" }
+  },
+  mixkit: {
+    paid: false,
+    zh: { title: "Mixkit", desc: "Envato 旗下免费高清视频片段、转场音效（SFX）与 BGM 音乐。", license: "Mixkit License · 可商用免署名 · 免 Key" },
+    en: { title: "Mixkit", desc: "Free stock video clips, sound effects (SFX), and music tracks by Envato.", license: "Mixkit License · Commercial free · Keyless" }
+  },
+  iconify: {
+    paid: false,
+    zh: { title: "Iconify", desc: "聚合 150+ 开源图标集（Lucide/MDI 等）的 SVG 直链，支持 URL 改色改尺寸。", license: "开源图标协议（MIT/Apache 等）· 免 Key · 图标专用" },
+    en: { title: "Iconify", desc: "150+ open-source icon sets served as customizable SVG URLs.", license: "Open-source icon licenses · Keyless · Icons only" }
+  },
+  cleveland: {
+    paid: false,
+    zh: { title: "克利夫兰艺术博物馆", desc: "海量世界名画、雕塑与艺术品超清馆藏开放图库。", license: "CC0 公版免费可商用 · 免 Key" },
+    en: { title: "Cleveland Museum of Art", desc: "High-resolution fine art paintings, sculptures, and museum collections.", license: "CC0 Public Domain · Keyless" }
+  }
 };
 
+function detectInitialLang(): Lang {
+  const saved = localStorage.getItem(LANG_STORAGE_KEY);
+  if (saved === "zh" || saved === "en") {
+    return saved;
+  }
+  return navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en";
+}
+
+let currentLang: Lang = detectInitialLang();
 let latestStatus: StatusResponse | null = null;
 let latestSession: SessionResponse | null = null;
 let activeFilter: FilterKind = "all";
 let searchQuery = "";
 const pendingToggleChanges = new Map<string, boolean>();
 const probeCache = new Map<string, { ok: boolean; text: string }>();
+
+function t(key: string): string {
+  return I18N[currentLang][key] ?? I18N.zh[key] ?? key;
+}
+
+function categoryLabel(cat: "images" | "videos" | "audio"): string {
+  return t(`filter.${cat}`);
+}
+
+function applyTranslations(): void {
+  document.documentElement.lang = currentLang === "zh" ? "zh-CN" : "en";
+  getRequiredElement<HTMLButtonElement>("lang-toggle-btn").textContent = currentLang === "zh" ? "EN" : "中文";
+
+  for (const el of document.querySelectorAll<HTMLElement>("[data-i18n]")) {
+    const key = el.dataset["i18n"];
+    if (key) {
+      el.textContent = t(key);
+    }
+  }
+  for (const el of document.querySelectorAll<HTMLInputElement>("[data-i18n-placeholder]")) {
+    const key = el.dataset["i18nPlaceholder"];
+    if (key) {
+      el.placeholder = t(key);
+    }
+  }
+
+  if (latestSession) {
+    updateAuthShell(latestSession);
+  }
+  if (latestStatus) {
+    updateKpis(latestStatus);
+    renderSourcesGrid();
+    populateSecurityPanel(latestStatus);
+    populateAccountAndSystemPanel(latestStatus, latestSession);
+  }
+  updateSaveTogglesButton();
+}
 
 function getRequiredElement<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -184,12 +537,12 @@ function setGlobalBanner(text: string, kind: "warn" | "err" | "none"): void {
 }
 
 async function copyText(value: string, button: HTMLButtonElement): Promise<void> {
-  const original = button.textContent ?? "复制";
+  const original = button.textContent ?? t("action.copy");
   try {
     await navigator.clipboard.writeText(value);
-    button.textContent = "已复制";
+    button.textContent = t("action.copied");
   } catch {
-    button.textContent = "复制失败";
+    button.textContent = t("action.copyFailed");
   }
   window.setTimeout(() => {
     button.textContent = original;
@@ -244,7 +597,7 @@ function updateSaveTogglesButton(): void {
   const btn = getRequiredElement<HTMLButtonElement>("save-toggles-btn");
   const count = pendingToggleChanges.size;
   btn.disabled = count === 0;
-  btn.textContent = count > 0 ? `保存开关变更 (${count})` : "保存开关变更";
+  btn.textContent = count > 0 ? `${t("action.saveToggles")} (${count})` : t("action.saveToggles");
 }
 
 function buildUnifiedSources(data: StatusResponse): UnifiedSourceItem[] {
@@ -274,7 +627,8 @@ function buildUnifiedSources(data: StatusResponse): UnifiedSourceItem[] {
       status,
       toggles,
       categories,
-      keyMeta: SOURCE_KEY_MAP[id]
+      keyMeta: SOURCE_KEY_MAP[id],
+      infoMeta: SOURCE_INFO_MAP[id]
     });
   }
 
@@ -298,7 +652,8 @@ function updateKpis(data: StatusResponse): void {
   const activeAudio = data.plugin_toggles.audio.filter((p) => p.active).length;
 
   getRequiredElement<HTMLElement>("kpi-sources-active").textContent = String(enabledSources);
-  getRequiredElement<HTMLElement>("kpi-sources-total").textContent = `共 ${sourceList.length} 个数据源`;
+  getRequiredElement<HTMLElement>("kpi-sources-total").textContent =
+    currentLang === "zh" ? `共 ${sourceList.length} 个数据源` : `${sourceList.length} total sources`;
   getRequiredElement<HTMLElement>("kpi-images-active").textContent = `${activeImages} / ${data.plugin_toggles.images.length}`;
   getRequiredElement<HTMLElement>("kpi-videos-active").textContent = `${activeVideos} / ${data.plugin_toggles.videos.length}`;
   getRequiredElement<HTMLElement>("kpi-audio-active").textContent = `${activeAudio} / ${data.plugin_toggles.audio.length}`;
@@ -326,9 +681,13 @@ function matchesSourceFilter(item: UnifiedSourceItem): boolean {
   if (activeFilter === "keyless" && item.keyMeta) {
     return false;
   }
+  if (activeFilter === "paid" && !item.infoMeta?.paid) {
+    return false;
+  }
   if (searchQuery) {
     const q = searchQuery.toLowerCase();
-    const haystack = `${item.id} ${item.keyMeta?.label ?? ""} ${item.categories.map((c) => CATEGORY_LABELS[c]).join(" ")}`.toLowerCase();
+    const localizedInfo = item.infoMeta ? item.infoMeta[currentLang] : undefined;
+    const haystack = `${item.id} ${localizedInfo?.title ?? ""} ${localizedInfo?.desc ?? ""} ${item.categories.map(categoryLabel).join(" ")}`.toLowerCase();
     if (!haystack.includes(q)) {
       return false;
     }
@@ -350,7 +709,7 @@ function renderSourcesGrid(): void {
   if (filtered.length === 0) {
     const empty = document.createElement("div");
     empty.className = "empty-state";
-    empty.textContent = "没有匹配的数据源，请调整筛选条件。";
+    empty.textContent = activeFilter === "paid" ? t("source.emptyPaid") : t("source.empty");
     grid.appendChild(empty);
     return;
   }
@@ -359,7 +718,7 @@ function renderSourcesGrid(): void {
     const card = document.createElement("article");
     card.className = "source-card";
 
-    const cardDirty = item.toggles.some((t) => pendingToggleChanges.has(t.key));
+    const cardDirty = item.toggles.some((tEntry) => pendingToggleChanges.has(tEntry.key));
     if (cardDirty) {
       card.classList.add("is-dirty");
     }
@@ -380,13 +739,13 @@ function renderSourcesGrid(): void {
     const statusBadge = document.createElement("span");
     if (item.status.enabled) {
       statusBadge.className = "badge badge-ok";
-      statusBadge.textContent = "运行中";
+      statusBadge.textContent = t("source.running");
     } else if (item.keyMeta && !item.status.configured) {
       statusBadge.className = "badge badge-warn";
-      statusBadge.textContent = item.id === "openverse" ? "匿名/待配 Key" : "缺 API Key";
+      statusBadge.textContent = item.id === "openverse" ? t("source.anonKey") : t("source.missingKey");
     } else {
       statusBadge.className = "badge badge-off";
-      statusBadge.textContent = "已停用";
+      statusBadge.textContent = t("source.stopped");
     }
 
     titleRow.appendChild(nameEl);
@@ -397,13 +756,57 @@ function renderSourcesGrid(): void {
     for (const cat of item.categories) {
       const tag = document.createElement("span");
       tag.className = "cap-tag";
-      tag.textContent = CATEGORY_LABELS[cat];
+      tag.textContent = categoryLabel(cat);
       capTags.appendChild(tag);
     }
 
     titleWrap.appendChild(titleRow);
     titleWrap.appendChild(capTags);
     head.appendChild(titleWrap);
+
+    if (item.infoMeta) {
+      const info = item.infoMeta[currentLang];
+      const infoWrap = document.createElement("div");
+      infoWrap.className = "source-info-wrap";
+
+      const infoBtn = document.createElement("button");
+      infoBtn.type = "button";
+      infoBtn.className = "info-trigger";
+      infoBtn.textContent = "i";
+      infoBtn.setAttribute("aria-label", `${info.title} info`);
+
+      const popover = document.createElement("div");
+      popover.className = "source-popover";
+      popover.setAttribute("role", "tooltip");
+
+      const popTitle = document.createElement("strong");
+      popTitle.textContent = info.title;
+      const popDesc = document.createElement("div");
+      popDesc.textContent = info.desc;
+      const popMeta = document.createElement("div");
+      popMeta.className = "source-popover-meta";
+      popMeta.textContent = info.license;
+
+      popover.appendChild(popTitle);
+      popover.appendChild(popDesc);
+      popover.appendChild(popMeta);
+
+      infoBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const wasOpen = infoWrap.classList.contains("is-open");
+        for (const other of document.querySelectorAll(".source-info-wrap.is-open")) {
+          other.classList.remove("is-open");
+        }
+        if (!wasOpen) {
+          infoWrap.classList.add("is-open");
+        }
+      });
+
+      infoWrap.appendChild(infoBtn);
+      infoWrap.appendChild(popover);
+      head.appendChild(infoWrap);
+    }
+
     card.appendChild(head);
 
     if (item.toggles.length > 0) {
@@ -420,7 +823,10 @@ function renderSourcesGrid(): void {
         const catLabel = document.createElement("label");
         catLabel.className = "source-toggle-cat";
         catLabel.htmlFor = `toggle-${toggle.key}`;
-        catLabel.textContent = `${CATEGORY_LABELS[toggle.category]}检索`;
+        catLabel.textContent =
+          currentLang === "zh"
+            ? `${categoryLabel(toggle.category)}${t("source.catSearch")}`
+            : `${categoryLabel(toggle.category)} ${t("source.catSearch")}`;
 
         const stateBadge = document.createElement("span");
         const effectiveChecked = pendingToggleChanges.has(toggle.key)
@@ -429,19 +835,19 @@ function renderSourcesGrid(): void {
 
         if (toggle.from_env) {
           stateBadge.className = "badge badge-warn";
-          stateBadge.textContent = toggle.toggle_enabled ? "Env · 开" : "Env · 关";
+          stateBadge.textContent = toggle.toggle_enabled ? "Env · On" : "Env · Off";
         } else if (pendingToggleChanges.has(toggle.key)) {
           stateBadge.className = "badge badge-warn";
-          stateBadge.textContent = "待保存";
+          stateBadge.textContent = t("source.pending");
         } else if (!effectiveChecked) {
           stateBadge.className = "badge badge-off";
-          stateBadge.textContent = "关闭";
+          stateBadge.textContent = t("source.off");
         } else if (toggle.requires_key && !toggle.configured && !toggle.active) {
           stateBadge.className = "badge badge-warn";
-          stateBadge.textContent = toggle.id === "openverse" ? "匿名(5/h)" : "缺 Key";
+          stateBadge.textContent = toggle.id === "openverse" ? "Anon" : t("source.missingKey");
         } else {
           stateBadge.className = "badge badge-ok";
-          stateBadge.textContent = "生效";
+          stateBadge.textContent = t("source.active");
         }
 
         left.appendChild(catLabel);
@@ -495,17 +901,17 @@ function renderSourcesGrid(): void {
       const keyInput = document.createElement("input");
       keyInput.type = "password";
       keyInput.autocomplete = "off";
-      keyInput.placeholder = "输入 API Key";
+      keyInput.placeholder = t("source.keyPh");
 
       const saveKeyBtn = document.createElement("button");
       saveKeyBtn.type = "button";
       saveKeyBtn.className = "btn btn-secondary btn-sm";
-      saveKeyBtn.textContent = "保存 Key";
+      saveKeyBtn.textContent = t("action.saveKey");
 
       const clearKeyBtn = document.createElement("button");
       clearKeyBtn.type = "button";
       clearKeyBtn.className = "btn btn-ghost btn-sm";
-      clearKeyBtn.textContent = "清空";
+      clearKeyBtn.textContent = t("action.clear");
       clearKeyBtn.disabled = !item.status.configured;
 
       const keyMsg = document.createElement("span");
@@ -515,7 +921,7 @@ function renderSourcesGrid(): void {
         const val = keyInput.value.trim();
         if (!val) {
           keyMsg.className = "probe-result probe-err";
-          keyMsg.textContent = "请先输入 API Key";
+          keyMsg.textContent = t("source.enterKey");
           return;
         }
         void saveConfigPayload({ [keyMeta.configKey]: val }, keyMsg, saveKeyBtn).then((ok) => {
@@ -541,11 +947,8 @@ function renderSourcesGrid(): void {
       const keyless = document.createElement("div");
       keyless.className = "source-keyless-note";
       const leftNote = document.createElement("span");
-      leftNote.textContent = "免 API Key 公共数据源";
-      const rightNote = document.createElement("span");
-      rightNote.textContent = item.status.masked;
+      leftNote.textContent = t("source.keylessNote");
       keyless.appendChild(leftNote);
-      keyless.appendChild(rightNote);
       card.appendChild(keyless);
     }
 
@@ -565,7 +968,7 @@ function renderSourcesGrid(): void {
     const probeBtn = document.createElement("button");
     probeBtn.type = "button";
     probeBtn.className = "btn btn-secondary btn-sm";
-    probeBtn.textContent = "连通性测试";
+    probeBtn.textContent = t("action.probe");
     probeBtn.disabled = !item.status.enabled;
     probeBtn.addEventListener("click", () => {
       void runProbe(item.id, probeBtn, probeOutput);
@@ -610,14 +1013,15 @@ function updateAgentJsonPreview(): void {
 
 function formatExpiry(expiresAt: number): string {
   if (!expiresAt) {
-    return "永久";
+    return currentLang === "zh" ? "永久" : "Permanent";
   }
   const remaining = expiresAt - Math.floor(Date.now() / 1000);
   if (remaining <= 0) {
-    return "即将清理";
+    return currentLang === "zh" ? "即将过期" : "Expiring";
   }
   if (remaining < 3600) {
-    return `约 ${Math.ceil(remaining / 60)} 分钟后过期`;
+    const mins = Math.ceil(remaining / 60);
+    return currentLang === "zh" ? `约 ${mins} 分钟` : `~${mins}m left`;
   }
   return new Date(expiresAt * 1000).toLocaleString();
 }
@@ -625,13 +1029,14 @@ function formatExpiry(expiresAt: number): string {
 function renderBlacklistTable(entries: readonly BlacklistEntry[]): void {
   const tbody = getRequiredElement<HTMLTableSectionElement>("blacklist-tbody");
   tbody.replaceChildren();
-  getRequiredElement<HTMLElement>("blacklist-count-badge").textContent = `${entries.length} 条记录`;
+  getRequiredElement<HTMLElement>("blacklist-count-badge").textContent =
+    currentLang === "zh" ? `${entries.length} 条记录` : `${entries.length} entries`;
 
   if (entries.length === 0) {
     const tr = document.createElement("tr");
     const td = document.createElement("td");
     td.colSpan = 5;
-    td.textContent = "当前黑名单为空";
+    td.textContent = t("sec.emptyBlacklist");
     tr.appendChild(td);
     tbody.appendChild(tr);
     return;
@@ -648,7 +1053,7 @@ function renderBlacklistTable(entries: readonly BlacklistEntry[]): void {
     const tdSource = document.createElement("td");
     const badge = document.createElement("span");
     badge.className = `badge ${item.source === "auto_bruteforce" ? "badge-warn" : "badge-off"}`;
-    badge.textContent = item.source === "auto_bruteforce" ? "自动防爆破" : "手动封禁";
+    badge.textContent = item.source === "auto_bruteforce" ? t("sec.srcAuto") : t("sec.srcManual");
     tdSource.appendChild(badge);
 
     const tdReason = document.createElement("td");
@@ -661,7 +1066,7 @@ function renderBlacklistTable(entries: readonly BlacklistEntry[]): void {
     const removeBtn = document.createElement("button");
     removeBtn.type = "button";
     removeBtn.className = "btn btn-ghost btn-sm";
-    removeBtn.textContent = "解封";
+    removeBtn.textContent = t("action.unban");
     removeBtn.addEventListener("click", () => {
       void removeBlacklistIp(item.ip);
     });
@@ -679,7 +1084,7 @@ function renderBlacklistTable(entries: readonly BlacklistEntry[]): void {
 async function runProbe(source: string, button: HTMLButtonElement, output: HTMLSpanElement): Promise<void> {
   button.disabled = true;
   output.className = "probe-result";
-  output.textContent = "探测中…";
+  output.textContent = t("action.probing");
 
   try {
     const res = await fetchJsonWithTimeout<ProbeResponse>("/admin/api/test", {
@@ -688,9 +1093,10 @@ async function runProbe(source: string, button: HTMLButtonElement, output: HTMLS
       body: JSON.stringify({ source })
     });
     if (res.ok && res.data.ok) {
-      const warnCount = res.data.warnings?.length ?? 0;
-      const warnNote = warnCount > 0 ? `（${warnCount} 条提示）` : "";
-      const text = `正常 · ${res.data.results ?? 0} 条 · ${res.data.latency_ms ?? 0}ms${warnNote}`;
+      const text =
+        currentLang === "zh"
+          ? `正常 · ${res.data.results ?? 0} 条 · ${res.data.latency_ms ?? 0}ms`
+          : `OK · ${res.data.results ?? 0} items · ${res.data.latency_ms ?? 0}ms`;
       probeCache.set(source, { ok: true, text });
       output.className = "probe-result probe-ok";
       output.textContent = text;
@@ -701,7 +1107,7 @@ async function runProbe(source: string, button: HTMLButtonElement, output: HTMLS
       output.textContent = text;
     }
   } catch (err: unknown) {
-    const text = err instanceof Error ? err.message : "请求失败";
+    const text = err instanceof Error ? err.message : "Request failed";
     probeCache.set(source, { ok: false, text });
     output.className = "probe-result probe-err";
     output.textContent = text;
@@ -734,7 +1140,8 @@ function populateMcpAuthPanel(data: StatusResponse): void {
 }
 
 function populateSecurityPanel(data: StatusResponse): void {
-  getRequiredElement<HTMLElement>("client-ip-hint").textContent = `当前 IP：${data.security.client_ip}`;
+  getRequiredElement<HTMLElement>("client-ip-hint").textContent =
+    currentLang === "zh" ? `当前 IP：${data.security.client_ip}` : `Client IP: ${data.security.client_ip}`;
   getRequiredElement<HTMLInputElement>("security_block_crawlers").checked = data.security.policy.block_crawlers;
   getRequiredElement<HTMLInputElement>("security_rate_limit_enabled").checked =
     data.security.policy.rate_limit_enabled;
@@ -763,15 +1170,17 @@ function populateAccountAndSystemPanel(data: StatusResponse, session: SessionRes
 
   getRequiredElement<HTMLElement>("sys-service").textContent = data.service;
   getRequiredElement<HTMLElement>("sys-version").textContent = `v${data.version}`;
-  getRequiredElement<HTMLElement>("sys-storage").textContent = data.storage.toUpperCase();
   getRequiredElement<HTMLElement>("sys-auth-mode").textContent = session?.auth_mode ?? "-";
   getRequiredElement<HTMLElement>("sys-client-ip").textContent = data.security.client_ip;
   getRequiredElement<HTMLButtonElement>("sys-logout-btn").hidden = !data.admin_account.configured;
 
   if (data.admin_account.from_env) {
     modeBadge.className = "badge badge-warn";
-    modeBadge.textContent = "Env 托管";
-    hint.textContent = `当前管理员账号（${data.admin_account.username ?? ""}）由环境变量托管，请在部署配置中修改。`;
+    modeBadge.textContent = "Env";
+    hint.textContent =
+      currentLang === "zh"
+        ? `当前管理员账号（${data.admin_account.username ?? ""}）由环境变量托管，请在部署配置中修改。`
+        : `Admin account (${data.admin_account.username ?? ""}) is managed via environment variables.`;
     curWrap.hidden = true;
     userField.value = data.admin_account.username ?? "";
     userField.readOnly = true;
@@ -781,8 +1190,10 @@ function populateAccountAndSystemPanel(data: StatusResponse, session: SessionRes
   }
 
   modeBadge.className = data.admin_account.configured ? "badge badge-ok" : "badge badge-off";
-  modeBadge.textContent = data.admin_account.configured ? "已配置" : "未配置";
-  hint.textContent = "修改当前后台管理员的用户名与密码。";
+  modeBadge.textContent = data.admin_account.configured
+    ? (currentLang === "zh" ? "已配置" : "Configured")
+    : (currentLang === "zh" ? "未配置" : "Unset");
+  hint.textContent = t("sys.accountHint");
   userField.readOnly = false;
   passField.readOnly = false;
   saveBtn.disabled = false;
@@ -810,15 +1221,15 @@ function updateAuthShell(session: SessionResponse): void {
   logoutBtn.hidden = !session.authenticated;
 
   if (session.needs_setup) {
-    heading.textContent = "初始化管理员";
+    heading.textContent = t("auth.setupTitle");
     loginForm.hidden = true;
     setupForm.hidden = false;
-    modeHint.textContent = "请设置管理员账号与密码。";
+    modeHint.textContent = t("auth.setupHint");
   } else {
-    heading.textContent = "登录";
+    heading.textContent = t("auth.loginTitle");
     loginForm.hidden = false;
     setupForm.hidden = true;
-    modeHint.textContent = "请输入管理员账号与密码。";
+    modeHint.textContent = t("auth.loginHint");
   }
 }
 
@@ -832,8 +1243,8 @@ async function loadStatus(): Promise<void> {
       headers: authHeaders()
     });
     if (!sessRes.ok) {
-      serviceMeta.textContent = `受限 (${sessRes.status})`;
-      setBanner(banner, sessRes.data.error ?? "访问被拒绝", "err");
+      serviceMeta.textContent = `(${sessRes.status})`;
+      setBanner(banner, sessRes.data.error ?? "Access denied", "err");
       getRequiredElement<HTMLElement>("auth-gate").hidden = false;
       getRequiredElement<HTMLElement>("main-panels").hidden = true;
       getRequiredElement<HTMLElement>("tab-nav").hidden = true;
@@ -843,7 +1254,7 @@ async function loadStatus(): Promise<void> {
     latestSession = sessRes.data;
     updateAuthShell(sessRes.data);
     if (!sessRes.data.authenticated) {
-      serviceMeta.textContent = "未登录";
+      serviceMeta.textContent = t("msg.loggedOut");
       setBanner(banner, "", "neutral");
       return;
     }
@@ -852,8 +1263,8 @@ async function loadStatus(): Promise<void> {
       headers: authHeaders()
     });
     if (!res.ok) {
-      serviceMeta.textContent = `错误 ${res.status}`;
-      setGlobalBanner(res.data.error ?? "加载状态失败", "err");
+      serviceMeta.textContent = `HTTP ${res.status}`;
+      setGlobalBanner(res.data.error ?? "Failed to load status", "err");
       return;
     }
 
@@ -867,16 +1278,11 @@ async function loadStatus(): Promise<void> {
     populateMcpAuthPanel(res.data);
     populateSecurityPanel(res.data);
     populateAccountAndSystemPanel(res.data, latestSession);
-
-    if (!res.data.auth_required) {
-      setGlobalBanner("建议在「MCP 接入与鉴权」中配置访问令牌。", "warn");
-    } else {
-      setGlobalBanner("", "none");
-    }
+    setGlobalBanner("", "none");
     setBanner(banner, "", "neutral");
   } catch (err: unknown) {
-    serviceMeta.textContent = "连接失败";
-    setBanner(banner, err instanceof Error ? err.message : "无法连接到管理接口", "err");
+    serviceMeta.textContent = "Offline";
+    setBanner(banner, err instanceof Error ? err.message : "Connection failed", "err");
   }
 }
 
@@ -886,7 +1292,7 @@ async function saveConfigPayload(
   button: HTMLButtonElement
 ): Promise<boolean> {
   button.disabled = true;
-  msgEl.textContent = "正在保存…";
+  msgEl.textContent = t("msg.saving");
   msgEl.className = msgEl.classList.contains("probe-result") ? "probe-result" : "banner";
   try {
     const res = await fetchJsonWithTimeout<{ status?: string; error?: string }>("/admin/api/config", {
@@ -895,7 +1301,7 @@ async function saveConfigPayload(
       body: JSON.stringify({ keys: updates })
     });
     if (!res.ok) {
-      const errText = res.data.error ?? `保存失败（HTTP ${res.status}）`;
+      const errText = res.data.error ?? `HTTP ${res.status}`;
       if (msgEl.classList.contains("probe-result")) {
         msgEl.className = "probe-result probe-err";
         msgEl.textContent = errText;
@@ -906,14 +1312,14 @@ async function saveConfigPayload(
     }
     if (msgEl.classList.contains("probe-result")) {
       msgEl.className = "probe-result probe-ok";
-      msgEl.textContent = "已保存并生效";
+      msgEl.textContent = t("msg.saved");
     } else {
-      setBanner(msgEl, "已保存，立即生效", "ok");
+      setBanner(msgEl, t("msg.saved"), "ok");
     }
     await loadStatus();
     return true;
   } catch (err: unknown) {
-    const errText = err instanceof Error ? err.message : "保存请求失败";
+    const errText = err instanceof Error ? err.message : "Request failed";
     if (msgEl.classList.contains("probe-result")) {
       msgEl.className = "probe-result probe-err";
       msgEl.textContent = errText;
@@ -944,13 +1350,13 @@ async function removeBlacklistIp(ip: string): Promise<void> {
       }
     );
     if (!res.ok) {
-      setBanner(msgEl, res.data.error ?? `解封失败（HTTP ${res.status}）`, "err");
+      setBanner(msgEl, res.data.error ?? `HTTP ${res.status}`, "err");
       return;
     }
-    setBanner(msgEl, `已解封 ${ip}`, "ok");
+    setBanner(msgEl, currentLang === "zh" ? `已解封 ${ip}` : `Unbanned ${ip}`, "ok");
     await loadStatus();
   } catch (err: unknown) {
-    setBanner(msgEl, err instanceof Error ? err.message : "请求失败", "err");
+    setBanner(msgEl, err instanceof Error ? err.message : "Request failed", "err");
   }
 }
 
@@ -960,6 +1366,18 @@ async function performLogout(): Promise<void> {
 }
 
 function init(): void {
+  getRequiredElement<HTMLButtonElement>("lang-toggle-btn").addEventListener("click", () => {
+    currentLang = currentLang === "zh" ? "en" : "zh";
+    localStorage.setItem(LANG_STORAGE_KEY, currentLang);
+    applyTranslations();
+  });
+
+  document.addEventListener("click", () => {
+    for (const openWrap of document.querySelectorAll(".source-info-wrap.is-open")) {
+      openWrap.classList.remove("is-open");
+    }
+  });
+
   for (const id of VALID_TABS) {
     getRequiredElement<HTMLButtonElement>(`tab-btn-${id}`).addEventListener("click", () => {
       switchTab(id);
@@ -1021,7 +1439,6 @@ function init(): void {
       const username = getRequiredElement<HTMLInputElement>("login-username").value.trim();
       const password = getRequiredElement<HTMLInputElement>("login-password").value;
       btn.disabled = true;
-      setBanner(banner, "正在登录…", "neutral");
       try {
         const res = await fetchJsonWithTimeout<{ ok?: boolean; error?: string }>("/admin/api/login", {
           method: "POST",
@@ -1029,13 +1446,13 @@ function init(): void {
           body: JSON.stringify({ username, password })
         });
         if (!res.ok) {
-          setBanner(banner, res.data.error ?? `登录失败（HTTP ${res.status}）`, "err");
+          setBanner(banner, res.data.error ?? `HTTP ${res.status}`, "err");
           return;
         }
         getRequiredElement<HTMLInputElement>("login-password").value = "";
         await loadStatus();
       } catch (err: unknown) {
-        setBanner(banner, err instanceof Error ? err.message : "登录请求失败", "err");
+        setBanner(banner, err instanceof Error ? err.message : "Request failed", "err");
       } finally {
         btn.disabled = false;
       }
@@ -1050,7 +1467,6 @@ function init(): void {
       const username = getRequiredElement<HTMLInputElement>("setup-username").value.trim();
       const password = getRequiredElement<HTMLInputElement>("setup-password").value;
       btn.disabled = true;
-      setBanner(banner, "正在创建…", "neutral");
       try {
         const res = await fetchJsonWithTimeout<{ ok?: boolean; error?: string }>("/admin/api/setup", {
           method: "POST",
@@ -1058,13 +1474,13 @@ function init(): void {
           body: JSON.stringify({ username, password })
         });
         if (!res.ok) {
-          setBanner(banner, res.data.error ?? `创建失败（HTTP ${res.status}）`, "err");
+          setBanner(banner, res.data.error ?? `HTTP ${res.status}`, "err");
           return;
         }
         getRequiredElement<HTMLInputElement>("setup-password").value = "";
         await loadStatus();
       } catch (err: unknown) {
-        setBanner(banner, err instanceof Error ? err.message : "请求失败", "err");
+        setBanner(banner, err instanceof Error ? err.message : "Request failed", "err");
       } finally {
         btn.disabled = false;
       }
@@ -1133,7 +1549,7 @@ function init(): void {
       updates["oauth_client_secret"] = oauthSecretField.value.trim();
     }
     if (Object.keys(updates).length === 0) {
-      setBanner(getRequiredElement<HTMLElement>("auth-save-msg"), "当前鉴权项由环境变量托管", "warn");
+      setBanner(getRequiredElement<HTMLElement>("auth-save-msg"), "Managed by env", "warn");
       return;
     }
     void saveMcpAuthConfig(updates);
@@ -1141,7 +1557,7 @@ function init(): void {
 
   getRequiredElement<HTMLButtonElement>("clear-oauth-btn").addEventListener("click", () => {
     if (oauthIdField.readOnly || oauthSecretField.readOnly) {
-      setBanner(getRequiredElement<HTMLElement>("auth-save-msg"), "OAuth 由环境变量托管", "warn");
+      setBanner(getRequiredElement<HTMLElement>("auth-save-msg"), "Managed by env", "warn");
       return;
     }
     oauthIdField.value = "";
@@ -1185,7 +1601,6 @@ function init(): void {
       const ttlEl = document.getElementById("blacklist-ttl-select");
       const ttl = Number.parseInt(ttlEl instanceof HTMLSelectElement ? ttlEl.value : "0", 10);
       btn.disabled = true;
-      setBanner(msgEl, "正在写入黑名单…", "neutral");
       try {
         const res = await fetchJsonWithTimeout<{ ok?: boolean; error?: string }>(
           "/admin/api/security/blacklist",
@@ -1196,15 +1611,15 @@ function init(): void {
           }
         );
         if (!res.ok) {
-          setBanner(msgEl, res.data.error ?? `添加失败（HTTP ${res.status}）`, "err");
+          setBanner(msgEl, res.data.error ?? `HTTP ${res.status}`, "err");
           return;
         }
         getRequiredElement<HTMLInputElement>("blacklist-ip-input").value = "";
         getRequiredElement<HTMLInputElement>("blacklist-reason-input").value = "";
-        setBanner(msgEl, `已加入黑名单：${ip}`, "ok");
+        setBanner(msgEl, currentLang === "zh" ? `已加入黑名单：${ip}` : `Added ${ip}`, "ok");
         await loadStatus();
       } catch (err: unknown) {
-        setBanner(msgEl, err instanceof Error ? err.message : "请求失败", "err");
+        setBanner(msgEl, err instanceof Error ? err.message : "Request failed", "err");
       } finally {
         btn.disabled = false;
       }
@@ -1220,7 +1635,6 @@ function init(): void {
       const username = getRequiredElement<HTMLInputElement>("account-username").value.trim();
       const password = getRequiredElement<HTMLInputElement>("account-password").value;
       btn.disabled = true;
-      setBanner(msgEl, "正在保存…", "neutral");
       try {
         const res = await fetchJsonWithTimeout<{ ok?: boolean; error?: string }>("/admin/api/account", {
           method: "POST",
@@ -1228,19 +1642,20 @@ function init(): void {
           body: JSON.stringify({ current_password, username, password })
         });
         if (!res.ok) {
-          setBanner(msgEl, res.data.error ?? `保存失败（HTTP ${res.status}）`, "err");
+          setBanner(msgEl, res.data.error ?? `HTTP ${res.status}`, "err");
           return;
         }
-        setBanner(msgEl, `已更新管理员账号 ${username}`, "ok");
+        setBanner(msgEl, currentLang === "zh" ? `已更新管理员账号 ${username}` : `Updated admin ${username}`, "ok");
         await loadStatus();
       } catch (err: unknown) {
-        setBanner(msgEl, err instanceof Error ? err.message : "保存失败", "err");
+        setBanner(msgEl, err instanceof Error ? err.message : "Request failed", "err");
       } finally {
         btn.disabled = false;
       }
     })();
   });
 
+  applyTranslations();
   updateAgentJsonPreview();
   void loadStatus();
 }
