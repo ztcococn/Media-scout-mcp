@@ -3,6 +3,7 @@ interface SourceStatusEntry {
   configured: boolean;
   reason: string;
   masked: string;
+  capabilities?: ("images" | "videos" | "audio")[];
 }
 
 interface PluginToggleEntry {
@@ -92,15 +93,47 @@ interface ErrorResponse {
   error?: string;
 }
 
+type TabId = "sources" | "mcp" | "security" | "system";
+type FilterKind = "all" | "images" | "videos" | "audio" | "keyed" | "keyless";
+
+interface SourceKeyMeta {
+  configKey: string;
+  envName: string;
+  label: string;
+}
+
+interface UnifiedSourceItem {
+  id: string;
+  status: SourceStatusEntry;
+  toggles: PluginToggleEntry[];
+  categories: ("images" | "videos" | "audio")[];
+  keyMeta: SourceKeyMeta | undefined;
+}
+
 const TOKEN_STORAGE_KEY = "ms_token";
 const ENDPOINT_STORAGE_KEY = "ms_mcp_url";
-const KEY_FIELDS = [
-  "pexels_api_key",
-  "pixabay_api_key",
-  "unsplash_access_key",
-  "openverse_api_key",
-  "coverr_api_key"
-] as const;
+const VALID_TABS: readonly TabId[] = ["sources", "mcp", "security", "system"];
+
+const SOURCE_KEY_MAP: Record<string, SourceKeyMeta> = {
+  pexels: { configKey: "pexels_api_key", envName: "PEXELS_API_KEY", label: "Pexels API Key" },
+  pixabay: { configKey: "pixabay_api_key", envName: "PIXABAY_API_KEY", label: "Pixabay API Key" },
+  unsplash: { configKey: "unsplash_access_key", envName: "UNSPLASH_ACCESS_KEY", label: "Unsplash Access Key" },
+  openverse: { configKey: "openverse_api_key", envName: "OPENVERSE_API_KEY", label: "Openverse API Key（可选，免匿名 5/h 限流）" },
+  coverr: { configKey: "coverr_api_key", envName: "COVERR_API_KEY", label: "Coverr API Key" }
+};
+
+const CATEGORY_LABELS: Record<"images" | "videos" | "audio", string> = {
+  images: "图片",
+  videos: "视频",
+  audio: "音频"
+};
+
+let latestStatus: StatusResponse | null = null;
+let latestSession: SessionResponse | null = null;
+let activeFilter: FilterKind = "all";
+let searchQuery = "";
+const pendingToggleChanges = new Map<string, boolean>();
+const probeCache = new Map<string, { ok: boolean; text: string }>();
 
 function getRequiredElement<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -152,6 +185,19 @@ function setBanner(element: HTMLElement, text: string, kind: "ok" | "err" | "war
   }
 }
 
+function setGlobalBanner(text: string, kind: "warn" | "err" | "none"): void {
+  const el = getRequiredElement<HTMLElement>("global-banner");
+  if (kind === "none" || !text) {
+    el.hidden = true;
+    el.textContent = "";
+    el.className = "global-banner";
+    return;
+  }
+  el.hidden = false;
+  el.textContent = text;
+  el.className = `global-banner ${kind === "err" ? "banner-err" : "banner-warn"}`;
+}
+
 async function copyText(value: string, button: HTMLButtonElement): Promise<void> {
   const original = button.textContent ?? "复制";
   try {
@@ -163,6 +209,389 @@ async function copyText(value: string, button: HTMLButtonElement): Promise<void>
   window.setTimeout(() => {
     button.textContent = original;
   }, 1500);
+}
+
+async function fetchJsonWithTimeout<T>(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = 15000
+): Promise<{ status: number; ok: boolean; data: T }> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => {
+    controller.abort();
+  }, timeoutMs);
+  try {
+    const resp = await fetch(url, {
+      ...init,
+      credentials: "same-origin",
+      signal: controller.signal
+    });
+    const data = (await resp.json()) as T;
+    return { status: resp.status, ok: resp.ok, data };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+function switchTab(next: TabId, syncHash = true): void {
+  for (const id of VALID_TABS) {
+    const btn = getRequiredElement<HTMLButtonElement>(`tab-btn-${id}`);
+    const panel = getRequiredElement<HTMLElement>(`tab-panel-${id}`);
+    const isActive = id === next;
+    btn.classList.toggle("is-active", isActive);
+    btn.setAttribute("aria-selected", String(isActive));
+    panel.hidden = !isActive;
+  }
+  if (syncHash && window.location.hash !== `#${next}`) {
+    window.history.replaceState(null, "", `#${next}`);
+  }
+}
+
+function readInitialTabFromHash(): TabId {
+  const raw = window.location.hash.replace(/^#/, "").trim();
+  if ((VALID_TABS as readonly string[]).includes(raw)) {
+    return raw as TabId;
+  }
+  return "sources";
+}
+
+function updateSaveTogglesButton(): void {
+  const btn = getRequiredElement<HTMLButtonElement>("save-toggles-btn");
+  const count = pendingToggleChanges.size;
+  btn.disabled = count === 0;
+  btn.textContent = count > 0 ? `保存开关变更 (${count})` : "保存开关变更";
+}
+
+function buildUnifiedSources(data: StatusResponse): UnifiedSourceItem[] {
+  const togglesBySource = new Map<string, PluginToggleEntry[]>();
+  const allToggles = [
+    ...data.plugin_toggles.images,
+    ...data.plugin_toggles.videos,
+    ...data.plugin_toggles.audio
+  ];
+  for (const entry of allToggles) {
+    const list = togglesBySource.get(entry.id) ?? [];
+    list.push(entry);
+    togglesBySource.set(entry.id, list);
+  }
+
+  const items: UnifiedSourceItem[] = [];
+  for (const [id, status] of Object.entries(data.sources)) {
+    const toggles = togglesBySource.get(id) ?? [];
+    const categories = Array.from(
+      new Set<"images" | "videos" | "audio">([
+        ...(status.capabilities ?? []),
+        ...toggles.map((t) => t.category)
+      ])
+    );
+    items.push({
+      id,
+      status,
+      toggles,
+      categories,
+      keyMeta: SOURCE_KEY_MAP[id]
+    });
+  }
+
+  items.sort((a, b) => {
+    const aKeyed = a.keyMeta ? 0 : 1;
+    const bKeyed = b.keyMeta ? 0 : 1;
+    if (aKeyed !== bKeyed) {
+      return aKeyed - bKeyed;
+    }
+    return a.id.localeCompare(b.id);
+  });
+
+  return items;
+}
+
+function updateKpis(data: StatusResponse): void {
+  const sourceList = Object.values(data.sources);
+  const enabledSources = sourceList.filter((s) => s.enabled).length;
+  const activeImages = data.plugin_toggles.images.filter((p) => p.active).length;
+  const activeVideos = data.plugin_toggles.videos.filter((p) => p.active).length;
+  const activeAudio = data.plugin_toggles.audio.filter((p) => p.active).length;
+
+  getRequiredElement<HTMLElement>("kpi-sources-active").textContent = String(enabledSources);
+  getRequiredElement<HTMLElement>("kpi-sources-total").textContent = `共 ${sourceList.length} 个数据源`;
+  getRequiredElement<HTMLElement>("kpi-images-active").textContent = `${activeImages} / ${data.plugin_toggles.images.length}`;
+  getRequiredElement<HTMLElement>("kpi-videos-active").textContent = `${activeVideos} / ${data.plugin_toggles.videos.length}`;
+  getRequiredElement<HTMLElement>("kpi-audio-active").textContent = `${activeAudio} / ${data.plugin_toggles.audio.length}`;
+
+  getRequiredElement<HTMLElement>("tab-badge-sources").textContent = `${enabledSources}/${sourceList.length}`;
+  const blBadge = getRequiredElement<HTMLElement>("tab-badge-blacklist");
+  const blCount = data.security.blacklist.length;
+  blBadge.textContent = String(blCount);
+  blBadge.hidden = blCount === 0;
+}
+
+function matchesSourceFilter(item: UnifiedSourceItem): boolean {
+  if (activeFilter === "images" && !item.categories.includes("images")) {
+    return false;
+  }
+  if (activeFilter === "videos" && !item.categories.includes("videos")) {
+    return false;
+  }
+  if (activeFilter === "audio" && !item.categories.includes("audio")) {
+    return false;
+  }
+  if (activeFilter === "keyed" && !item.keyMeta) {
+    return false;
+  }
+  if (activeFilter === "keyless" && item.keyMeta) {
+    return false;
+  }
+  if (searchQuery) {
+    const q = searchQuery.toLowerCase();
+    const haystack = `${item.id} ${item.keyMeta?.label ?? ""} ${item.categories.map((c) => CATEGORY_LABELS[c]).join(" ")}`.toLowerCase();
+    if (!haystack.includes(q)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function renderSourcesGrid(): void {
+  const grid = getRequiredElement<HTMLElement>("sources-grid");
+  grid.replaceChildren();
+
+  if (!latestStatus) {
+    return;
+  }
+
+  const allItems = buildUnifiedSources(latestStatus);
+  const filtered = allItems.filter(matchesSourceFilter);
+
+  if (filtered.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = "没有匹配的数据源，请调整筛选条件。";
+    grid.appendChild(empty);
+    return;
+  }
+
+  for (const item of filtered) {
+    const card = document.createElement("article");
+    card.className = "source-card";
+
+    const cardDirty = item.toggles.some((t) => pendingToggleChanges.has(t.key));
+    if (cardDirty) {
+      card.classList.add("is-dirty");
+    }
+
+    const head = document.createElement("div");
+    head.className = "source-card-head";
+
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "source-title-wrap";
+
+    const titleRow = document.createElement("div");
+    titleRow.className = "source-title-row";
+
+    const nameEl = document.createElement("span");
+    nameEl.className = "source-name";
+    nameEl.textContent = item.id;
+
+    const statusBadge = document.createElement("span");
+    if (item.status.enabled) {
+      statusBadge.className = "badge badge-ok";
+      statusBadge.textContent = "运行中";
+    } else if (item.keyMeta && !item.status.configured) {
+      statusBadge.className = "badge badge-warn";
+      statusBadge.textContent = item.id === "openverse" ? "匿名/待配 Key" : "缺 API Key";
+    } else {
+      statusBadge.className = "badge badge-off";
+      statusBadge.textContent = "已停用";
+    }
+
+    titleRow.appendChild(nameEl);
+    titleRow.appendChild(statusBadge);
+
+    const capTags = document.createElement("div");
+    capTags.className = "cap-tags";
+    for (const cat of item.categories) {
+      const tag = document.createElement("span");
+      tag.className = "cap-tag";
+      tag.textContent = CATEGORY_LABELS[cat];
+      capTags.appendChild(tag);
+    }
+
+    titleWrap.appendChild(titleRow);
+    titleWrap.appendChild(capTags);
+    head.appendChild(titleWrap);
+    card.appendChild(head);
+
+    if (item.toggles.length > 0) {
+      const togglesWrap = document.createElement("div");
+      togglesWrap.className = "source-toggles";
+
+      for (const toggle of item.toggles) {
+        const row = document.createElement("div");
+        row.className = "source-toggle-row";
+
+        const left = document.createElement("div");
+        left.className = "source-toggle-left";
+
+        const catLabel = document.createElement("label");
+        catLabel.className = "source-toggle-cat";
+        catLabel.htmlFor = `toggle-${toggle.key}`;
+        catLabel.textContent = `${CATEGORY_LABELS[toggle.category]}检索`;
+
+        const stateBadge = document.createElement("span");
+        const effectiveChecked = pendingToggleChanges.has(toggle.key)
+          ? (pendingToggleChanges.get(toggle.key) ?? toggle.toggle_enabled)
+          : toggle.toggle_enabled;
+
+        if (toggle.from_env) {
+          stateBadge.className = "badge badge-warn";
+          stateBadge.textContent = toggle.toggle_enabled ? "Env · 开" : "Env · 关";
+        } else if (pendingToggleChanges.has(toggle.key)) {
+          stateBadge.className = "badge badge-warn";
+          stateBadge.textContent = "待保存";
+        } else if (!effectiveChecked) {
+          stateBadge.className = "badge badge-off";
+          stateBadge.textContent = "关闭";
+        } else if (toggle.requires_key && !toggle.configured && !toggle.active) {
+          stateBadge.className = "badge badge-warn";
+          stateBadge.textContent = toggle.id === "openverse" ? "匿名(5/h)" : "缺 Key";
+        } else {
+          stateBadge.className = "badge badge-ok";
+          stateBadge.textContent = "生效";
+        }
+
+        left.appendChild(catLabel);
+        left.appendChild(stateBadge);
+
+        const switchInput = document.createElement("input");
+        switchInput.type = "checkbox";
+        switchInput.className = "switch-input";
+        switchInput.id = `toggle-${toggle.key}`;
+        switchInput.checked = effectiveChecked;
+        switchInput.disabled = toggle.from_env;
+
+        switchInput.addEventListener("change", () => {
+          if (switchInput.checked === toggle.toggle_enabled) {
+            pendingToggleChanges.delete(toggle.key);
+          } else {
+            pendingToggleChanges.set(toggle.key, switchInput.checked);
+          }
+          updateSaveTogglesButton();
+          renderSourcesGrid();
+        });
+
+        row.appendChild(left);
+        row.appendChild(switchInput);
+        togglesWrap.appendChild(row);
+      }
+
+      card.appendChild(togglesWrap);
+    }
+
+    if (item.keyMeta) {
+      const keyMeta = item.keyMeta;
+      const keyBox = document.createElement("div");
+      keyBox.className = "source-key-box";
+
+      const keyHead = document.createElement("div");
+      keyHead.className = "source-key-head";
+
+      const keyLabel = document.createElement("span");
+      keyLabel.textContent = keyMeta.label;
+
+      const keyState = document.createElement("span");
+      keyState.textContent = item.status.masked;
+
+      keyHead.appendChild(keyLabel);
+      keyHead.appendChild(keyState);
+
+      const keyRow = document.createElement("div");
+      keyRow.className = "source-key-row";
+
+      const keyInput = document.createElement("input");
+      keyInput.type = "password";
+      keyInput.autocomplete = "off";
+      keyInput.placeholder = `输入新 ${keyMeta.envName}…`;
+
+      const saveKeyBtn = document.createElement("button");
+      saveKeyBtn.type = "button";
+      saveKeyBtn.className = "btn btn-secondary btn-sm";
+      saveKeyBtn.textContent = "保存 Key";
+
+      const clearKeyBtn = document.createElement("button");
+      clearKeyBtn.type = "button";
+      clearKeyBtn.className = "btn btn-ghost btn-sm";
+      clearKeyBtn.textContent = "清空";
+      clearKeyBtn.disabled = !item.status.configured;
+
+      const keyMsg = document.createElement("span");
+      keyMsg.className = "probe-result";
+
+      saveKeyBtn.addEventListener("click", () => {
+        const val = keyInput.value.trim();
+        if (!val) {
+          keyMsg.className = "probe-result probe-err";
+          keyMsg.textContent = "请先输入 API Key";
+          return;
+        }
+        void saveConfigPayload({ [keyMeta.configKey]: val }, keyMsg, saveKeyBtn).then((ok) => {
+          if (ok) {
+            keyInput.value = "";
+          }
+        });
+      });
+
+      clearKeyBtn.addEventListener("click", () => {
+        void saveConfigPayload({ [keyMeta.configKey]: "" }, keyMsg, clearKeyBtn);
+      });
+
+      keyRow.appendChild(keyInput);
+      keyRow.appendChild(saveKeyBtn);
+      keyRow.appendChild(clearKeyBtn);
+
+      keyBox.appendChild(keyHead);
+      keyBox.appendChild(keyRow);
+      keyBox.appendChild(keyMsg);
+      card.appendChild(keyBox);
+    } else {
+      const keyless = document.createElement("div");
+      keyless.className = "source-keyless-note";
+      const leftNote = document.createElement("span");
+      leftNote.textContent = "免 API Key 公共数据源";
+      const rightNote = document.createElement("span");
+      rightNote.textContent = item.status.masked;
+      keyless.appendChild(leftNote);
+      keyless.appendChild(rightNote);
+      card.appendChild(keyless);
+    }
+
+    const foot = document.createElement("div");
+    foot.className = "source-card-foot";
+
+    const probeOutput = document.createElement("span");
+    const cached = probeCache.get(item.id);
+    if (cached) {
+      probeOutput.className = `probe-result ${cached.ok ? "probe-ok" : "probe-err"}`;
+      probeOutput.textContent = cached.text;
+    } else {
+      probeOutput.className = "probe-result";
+      probeOutput.textContent = "30 秒单源探活冷却保护";
+    }
+
+    const probeBtn = document.createElement("button");
+    probeBtn.type = "button";
+    probeBtn.className = "btn btn-secondary btn-sm";
+    probeBtn.textContent = "连通性测试";
+    probeBtn.disabled = !item.status.enabled;
+    probeBtn.addEventListener("click", () => {
+      void runProbe(item.id, probeBtn, probeOutput);
+    });
+
+    foot.appendChild(probeOutput);
+    foot.appendChild(probeBtn);
+    card.appendChild(foot);
+
+    grid.appendChild(card);
+  }
 }
 
 function updateAgentJsonPreview(): void {
@@ -194,124 +623,6 @@ function updateAgentJsonPreview(): void {
   );
 }
 
-async function fetchJsonWithTimeout<T>(
-  url: string,
-  init: RequestInit = {},
-  timeoutMs = 15000
-): Promise<{ status: number; ok: boolean; data: T }> {
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => {
-    controller.abort();
-  }, timeoutMs);
-  try {
-    const resp = await fetch(url, {
-      ...init,
-      credentials: "same-origin",
-      signal: controller.signal
-    });
-    const data = (await resp.json()) as T;
-    return { status: resp.status, ok: resp.ok, data };
-  } finally {
-    window.clearTimeout(timer);
-  }
-}
-
-function renderToggleCategory(containerId: string, entries: readonly PluginToggleEntry[]): void {
-  const container = getRequiredElement<HTMLElement>(containerId);
-  container.replaceChildren();
-
-  for (const item of entries) {
-    const row = document.createElement("div");
-    row.className = "toggle-item";
-
-    const label = document.createElement("label");
-    label.className = "toggle-label";
-    label.htmlFor = item.key;
-
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.id = item.key;
-    checkbox.checked = item.toggle_enabled;
-    checkbox.disabled = item.from_env;
-    checkbox.dataset["toggleKey"] = item.key;
-
-    const code = document.createElement("code");
-    code.textContent = item.id;
-
-    label.appendChild(checkbox);
-    label.appendChild(code);
-
-    const badge = document.createElement("span");
-    if (item.from_env) {
-      badge.className = "badge badge-warn";
-      badge.textContent = item.toggle_enabled ? "Env 托管 · 开" : "Env 托管 · 关";
-    } else if (!item.toggle_enabled) {
-      badge.className = "badge badge-off";
-      badge.textContent = "已关闭";
-    } else if (item.requires_key && !item.configured && !item.active) {
-      badge.className = "badge badge-warn";
-      badge.textContent = item.id === "openverse" ? "匿名(5/h)" : "缺 Key";
-    } else {
-      badge.className = "badge badge-ok";
-      badge.textContent = "生效中";
-    }
-
-    row.appendChild(label);
-    row.appendChild(badge);
-    container.appendChild(row);
-  }
-}
-
-function renderSourcesTable(sources: Record<string, SourceStatusEntry>): void {
-  const tbody = getRequiredElement<HTMLTableSectionElement>("sources-tbody");
-  tbody.replaceChildren();
-
-  for (const [name, info] of Object.entries(sources)) {
-    const tr = document.createElement("tr");
-
-    const tdName = document.createElement("td");
-    const code = document.createElement("code");
-    code.textContent = name;
-    tdName.appendChild(code);
-
-    const tdStatus = document.createElement("td");
-    const badge = document.createElement("span");
-    badge.className = `badge ${info.enabled ? "badge-ok" : "badge-off"}`;
-    badge.textContent = info.enabled ? "已启用" : "未启用";
-    tdStatus.appendChild(badge);
-
-    const tdMasked = document.createElement("td");
-    tdMasked.textContent = info.masked;
-
-    const tdProbe = document.createElement("td");
-    const probeWrap = document.createElement("div");
-    probeWrap.className = "probe-cell";
-
-    const probeBtn = document.createElement("button");
-    probeBtn.type = "button";
-    probeBtn.className = "btn btn-secondary btn-sm";
-    probeBtn.textContent = "测试";
-    probeBtn.disabled = !info.enabled;
-
-    const probeStatus = document.createElement("span");
-    probeStatus.className = "probe-result";
-
-    probeBtn.addEventListener("click", () => {
-      void runProbe(name, probeBtn, probeStatus);
-    });
-
-    probeWrap.appendChild(probeBtn);
-    probeWrap.appendChild(probeStatus);
-    tdProbe.appendChild(probeWrap);
-
-    tr.appendChild(tdName);
-    tr.appendChild(tdStatus);
-    tr.appendChild(tdMasked);
-    tr.appendChild(tdProbe);
-    tbody.appendChild(tr);
-  }
-}
-
 function formatExpiry(expiresAt: number): string {
   if (!expiresAt) {
     return "永久";
@@ -329,6 +640,7 @@ function formatExpiry(expiresAt: number): string {
 function renderBlacklistTable(entries: readonly BlacklistEntry[]): void {
   const tbody = getRequiredElement<HTMLTableSectionElement>("blacklist-tbody");
   tbody.replaceChildren();
+  getRequiredElement<HTMLElement>("blacklist-count-badge").textContent = `${entries.length} 条记录`;
 
   if (entries.length === 0) {
     const tr = document.createElement("tr");
@@ -382,7 +694,7 @@ function renderBlacklistTable(entries: readonly BlacklistEntry[]): void {
 async function runProbe(source: string, button: HTMLButtonElement, output: HTMLSpanElement): Promise<void> {
   button.disabled = true;
   output.className = "probe-result";
-  output.textContent = "测试中…";
+  output.textContent = "探测中…";
 
   try {
     const res = await fetchJsonWithTimeout<ProbeResponse>("/admin/api/test", {
@@ -391,17 +703,23 @@ async function runProbe(source: string, button: HTMLButtonElement, output: HTMLS
       body: JSON.stringify({ source })
     });
     if (res.ok && res.data.ok) {
-      output.className = "probe-result probe-ok";
       const warnCount = res.data.warnings?.length ?? 0;
       const warnNote = warnCount > 0 ? `（${warnCount} 条提示）` : "";
-      output.textContent = `正常 · ${res.data.results ?? 0} 条 · ${res.data.latency_ms ?? 0}ms${warnNote}`;
+      const text = `正常 · ${res.data.results ?? 0} 条 · ${res.data.latency_ms ?? 0}ms${warnNote}`;
+      probeCache.set(source, { ok: true, text });
+      output.className = "probe-result probe-ok";
+      output.textContent = text;
     } else {
+      const text = res.data.error ?? `HTTP ${res.status}`;
+      probeCache.set(source, { ok: false, text });
       output.className = "probe-result probe-err";
-      output.textContent = res.data.error ?? `HTTP ${res.status}`;
+      output.textContent = text;
     }
   } catch (err: unknown) {
+    const text = err instanceof Error ? err.message : "请求失败";
+    probeCache.set(source, { ok: false, text });
     output.className = "probe-result probe-err";
-    output.textContent = err instanceof Error ? err.message : "请求失败";
+    output.textContent = text;
   } finally {
     button.disabled = false;
   }
@@ -431,7 +749,7 @@ function populateMcpAuthPanel(data: StatusResponse): void {
 }
 
 function populateSecurityPanel(data: StatusResponse): void {
-  getRequiredElement<HTMLElement>("client-ip-hint").textContent = `当前来访 IP：${data.security.client_ip}`;
+  getRequiredElement<HTMLElement>("client-ip-hint").textContent = `当前 IP：${data.security.client_ip}`;
   getRequiredElement<HTMLInputElement>("security_block_crawlers").checked = data.security.policy.block_crawlers;
   getRequiredElement<HTMLInputElement>("security_rate_limit_enabled").checked =
     data.security.policy.rate_limit_enabled;
@@ -449,15 +767,25 @@ function populateSecurityPanel(data: StatusResponse): void {
   renderBlacklistTable(data.security.blacklist);
 }
 
-function populateAccountPanel(data: StatusResponse): void {
+function populateAccountAndSystemPanel(data: StatusResponse, session: SessionResponse | null): void {
   const hint = getRequiredElement<HTMLElement>("account-hint");
+  const modeBadge = getRequiredElement<HTMLElement>("account-mode-badge");
   const curWrap = getRequiredElement<HTMLElement>("current-pass-wrap");
   const userField = getRequiredElement<HTMLInputElement>("account-username");
   const passField = getRequiredElement<HTMLInputElement>("account-password");
   const curPassField = getRequiredElement<HTMLInputElement>("account-current-password");
   const saveBtn = getRequiredElement<HTMLButtonElement>("save-account-btn");
 
+  getRequiredElement<HTMLElement>("sys-service").textContent = data.service;
+  getRequiredElement<HTMLElement>("sys-version").textContent = `v${data.version}`;
+  getRequiredElement<HTMLElement>("sys-storage").textContent = data.storage.toUpperCase();
+  getRequiredElement<HTMLElement>("sys-auth-mode").textContent = session?.auth_mode ?? "-";
+  getRequiredElement<HTMLElement>("sys-client-ip").textContent = data.security.client_ip;
+  getRequiredElement<HTMLButtonElement>("sys-logout-btn").hidden = !data.admin_account.configured;
+
   if (data.admin_account.from_env) {
+    modeBadge.className = "badge badge-warn";
+    modeBadge.textContent = "Env 托管";
     hint.textContent = `当前管理员账号（${data.admin_account.username ?? ""}）由环境变量 ADMIN_USER / ADMIN_PASS 托管，请在 Cloudflare Secret 或 .env 中修改。`;
     curWrap.hidden = true;
     userField.value = data.admin_account.username ?? "";
@@ -467,6 +795,10 @@ function populateAccountPanel(data: StatusResponse): void {
     return;
   }
 
+  modeBadge.className = data.admin_account.configured ? "badge badge-ok" : "badge badge-off";
+  modeBadge.textContent = data.admin_account.configured ? "数据库托管" : "未配置";
+  hint.textContent =
+    "未在环境变量配置 ADMIN_USER / ADMIN_PASS 时，可在此设置或修改数据库保存的后台登录账号密码（PBKDF2-SHA256 哈希存储）。";
   userField.readOnly = false;
   passField.readOnly = false;
   saveBtn.disabled = false;
@@ -476,34 +808,37 @@ function populateAccountPanel(data: StatusResponse): void {
   curWrap.hidden = !data.admin_account.configured;
 }
 
-function updateLoginUi(session: SessionResponse): void {
+function updateAuthShell(session: SessionResponse): void {
+  const authGate = getRequiredElement<HTMLElement>("auth-gate");
+  const mainPanels = getRequiredElement<HTMLElement>("main-panels");
+  const tabNav = getRequiredElement<HTMLElement>("tab-nav");
   const modeHint = getRequiredElement<HTMLElement>("auth-mode-hint");
   const loginForm = getRequiredElement<HTMLFormElement>("password-login-form");
   const tokenBox = getRequiredElement<HTMLElement>("token-auth-box");
   const logoutBtn = getRequiredElement<HTMLButtonElement>("logout-btn");
-  const mainPanels = getRequiredElement<HTMLElement>("main-panels");
+  const refreshBtn = getRequiredElement<HTMLButtonElement>("header-refresh-btn");
+  const ipPill = getRequiredElement<HTMLElement>("auth-ip-pill");
+
+  ipPill.textContent = `IP: ${session.client_ip}`;
+  authGate.hidden = session.authenticated;
+  mainPanels.hidden = !session.authenticated;
+  tabNav.hidden = !session.authenticated;
+  refreshBtn.hidden = !session.authenticated;
+  logoutBtn.hidden = !(session.authenticated && session.account_configured);
 
   if (session.account_configured) {
-    loginForm.hidden = session.authenticated;
-    tokenBox.hidden = session.authenticated;
-    logoutBtn.hidden = !session.authenticated;
-    modeHint.textContent = session.authenticated
-      ? `当前已登录管理员账号：${session.username ?? session.account_username ?? "admin"}`
-      : "后台已启用管理员账号密码登录，请输入账号和密码解锁控制台（失败多次将自动防爆破封禁 IP）。";
+    loginForm.hidden = false;
+    tokenBox.hidden = true;
+    modeHint.textContent = "后台已启用管理员账号密码登录，请输入凭据解锁控制台（连续失败将触发自动防爆破封禁）。";
   } else if (session.auth_mode === "token") {
     loginForm.hidden = true;
     tokenBox.hidden = false;
-    logoutBtn.hidden = true;
-    modeHint.textContent = "当前使用 Bearer Token / OAuth 密钥校验（也可在下方设置独立管理员账号密码）。";
+    modeHint.textContent = "请输入 Bearer Token（MCP_AUTH_TOKEN）或 OAuth 密钥进入控制台。";
   } else {
     loginForm.hidden = true;
     tokenBox.hidden = false;
-    logoutBtn.hidden = true;
-    modeHint.textContent =
-      "当前仅本机回环地址开放访问，建议设置管理员账号密码或 Bearer Token 后再对外暴露。";
+    modeHint.textContent = "当前仅允许本机回环地址免密访问，进入后请在「账号与系统」或「MCP 接入」设置凭据。";
   }
-
-  mainPanels.hidden = !session.authenticated;
 }
 
 async function loadStatus(): Promise<void> {
@@ -518,16 +853,19 @@ async function loadStatus(): Promise<void> {
     if (!sessRes.ok) {
       serviceMeta.textContent = `受限 (${sessRes.status})`;
       setBanner(banner, sessRes.data.error ?? "访问被安全策略拦截", "err");
+      getRequiredElement<HTMLElement>("auth-gate").hidden = false;
       getRequiredElement<HTMLElement>("main-panels").hidden = true;
+      getRequiredElement<HTMLElement>("tab-nav").hidden = true;
       return;
     }
 
-    updateLoginUi(sessRes.data);
+    latestSession = sessRes.data;
+    updateAuthShell(sessRes.data);
     if (!sessRes.data.authenticated) {
       serviceMeta.textContent = "未登录";
       setBanner(
         banner,
-        sessRes.data.account_configured ? "请先使用管理员账号密码登录" : "请输入有效的 Bearer Token",
+        sessRes.data.account_configured ? "请使用管理员账号密码登录" : "请输入有效的 Bearer Token",
         "warn"
       );
       return;
@@ -538,24 +876,27 @@ async function loadStatus(): Promise<void> {
     });
     if (!res.ok) {
       serviceMeta.textContent = `错误 ${res.status}`;
-      setBanner(banner, res.data.error ?? "加载状态失败", "err");
+      setGlobalBanner(res.data.error ?? "加载状态失败", "err");
       return;
     }
 
-    serviceMeta.textContent = `${res.data.service} v${res.data.version} · ${res.data.storage.toUpperCase()}`;
-    populateMcpAuthPanel(res.data);
-    renderToggleCategory("toggles-images", res.data.plugin_toggles.images);
-    renderToggleCategory("toggles-videos", res.data.plugin_toggles.videos);
-    renderToggleCategory("toggles-audio", res.data.plugin_toggles.audio);
-    renderSourcesTable(res.data.sources);
-    populateSecurityPanel(res.data);
-    populateAccountPanel(res.data);
+    latestStatus = res.data;
+    pendingToggleChanges.clear();
+    updateSaveTogglesButton();
 
-    setBanner(
-      banner,
-      res.data.auth_required ? "已通过鉴权验证" : "当前未启用鉴权（建议设置管理员账号密码或 Bearer Token）",
-      res.data.auth_required ? "ok" : "warn"
-    );
+    serviceMeta.textContent = `v${res.data.version} · ${res.data.storage.toUpperCase()}`;
+    updateKpis(res.data);
+    renderSourcesGrid();
+    populateMcpAuthPanel(res.data);
+    populateSecurityPanel(res.data);
+    populateAccountAndSystemPanel(res.data, latestSession);
+
+    if (!res.data.auth_required) {
+      setGlobalBanner("当前未启用任何鉴权，建议前往「账号与系统」设置管理员密码或在「MCP 接入与鉴权」配置 Token。", "warn");
+    } else {
+      setGlobalBanner("", "none");
+    }
+    setBanner(banner, "", "neutral");
   } catch (err: unknown) {
     serviceMeta.textContent = "连接失败";
     setBanner(banner, err instanceof Error ? err.message : "无法连接到管理接口", "err");
@@ -568,7 +909,8 @@ async function saveConfigPayload(
   button: HTMLButtonElement
 ): Promise<boolean> {
   button.disabled = true;
-  setBanner(msgEl, "正在保存…", "neutral");
+  msgEl.textContent = "正在保存…";
+  msgEl.className = msgEl.classList.contains("probe-result") ? "probe-result" : "banner";
   try {
     const res = await fetchJsonWithTimeout<{ status?: string; error?: string }>("/admin/api/config", {
       method: "POST",
@@ -576,14 +918,31 @@ async function saveConfigPayload(
       body: JSON.stringify({ keys: updates })
     });
     if (!res.ok) {
-      setBanner(msgEl, res.data.error ?? `保存失败（HTTP ${res.status}）`, "err");
+      const errText = res.data.error ?? `保存失败（HTTP ${res.status}）`;
+      if (msgEl.classList.contains("probe-result")) {
+        msgEl.className = "probe-result probe-err";
+        msgEl.textContent = errText;
+      } else {
+        setBanner(msgEl, errText, "err");
+      }
       return false;
     }
-    setBanner(msgEl, "已保存，立即生效", "ok");
+    if (msgEl.classList.contains("probe-result")) {
+      msgEl.className = "probe-result probe-ok";
+      msgEl.textContent = "已保存并生效";
+    } else {
+      setBanner(msgEl, "已保存，立即生效", "ok");
+    }
     await loadStatus();
     return true;
   } catch (err: unknown) {
-    setBanner(msgEl, err instanceof Error ? err.message : "保存请求失败", "err");
+    const errText = err instanceof Error ? err.message : "保存请求失败";
+    if (msgEl.classList.contains("probe-result")) {
+      msgEl.className = "probe-result probe-err";
+      msgEl.textContent = errText;
+    } else {
+      setBanner(msgEl, errText, "err");
+    }
     return false;
   } finally {
     button.disabled = false;
@@ -629,12 +988,75 @@ async function removeBlacklistIp(ip: string): Promise<void> {
   }
 }
 
+async function performLogout(): Promise<void> {
+  await fetchJsonWithTimeout<{ ok?: boolean }>("/admin/api/logout", { method: "POST" });
+  await loadStatus();
+}
+
 function init(): void {
   const tokenInput = getRequiredElement<HTMLInputElement>("token-input");
   const savedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
   if (savedToken) {
     tokenInput.value = savedToken;
   }
+
+  for (const id of VALID_TABS) {
+    getRequiredElement<HTMLButtonElement>(`tab-btn-${id}`).addEventListener("click", () => {
+      switchTab(id);
+    });
+  }
+  window.addEventListener("hashchange", () => {
+    switchTab(readInitialTabFromHash(), false);
+  });
+  switchTab(readInitialTabFromHash(), false);
+
+  for (const chip of document.querySelectorAll<HTMLButtonElement>(".chip[data-filter]")) {
+    chip.addEventListener("click", () => {
+      const nextFilter = chip.dataset["filter"] as FilterKind | undefined;
+      if (!nextFilter) {
+        return;
+      }
+      activeFilter = nextFilter;
+      for (const other of document.querySelectorAll<HTMLButtonElement>(".chip[data-filter]")) {
+        other.classList.toggle("is-active", other === chip);
+      }
+      renderSourcesGrid();
+    });
+  }
+
+  const searchInput = getRequiredElement<HTMLInputElement>("source-search-input");
+  searchInput.addEventListener("input", () => {
+    searchQuery = searchInput.value.trim();
+    renderSourcesGrid();
+  });
+
+  getRequiredElement<HTMLButtonElement>("save-toggles-btn").addEventListener("click", () => {
+    const msgEl = getRequiredElement<HTMLElement>("toggles-save-msg");
+    const btn = getRequiredElement<HTMLButtonElement>("save-toggles-btn");
+    if (pendingToggleChanges.size === 0) {
+      return;
+    }
+    const updates: Record<string, boolean> = {};
+    for (const [key, val] of pendingToggleChanges.entries()) {
+      updates[key] = val;
+    }
+    void saveConfigPayload(updates, msgEl, btn);
+  });
+
+  getRequiredElement<HTMLButtonElement>("header-refresh-btn").addEventListener("click", () => {
+    void loadStatus();
+  });
+  getRequiredElement<HTMLButtonElement>("logout-btn").addEventListener("click", () => {
+    void performLogout();
+  });
+  getRequiredElement<HTMLButtonElement>("sys-logout-btn").addEventListener("click", () => {
+    void performLogout();
+  });
+  getRequiredElement<HTMLButtonElement>("sys-clear-token-btn").addEventListener("click", () => {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    tokenInput.value = "";
+    void loadStatus();
+  });
 
   getRequiredElement<HTMLFormElement>("password-login-form").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -665,11 +1087,14 @@ function init(): void {
     })();
   });
 
-  getRequiredElement<HTMLButtonElement>("logout-btn").addEventListener("click", () => {
-    void (async () => {
-      await fetchJsonWithTimeout<{ ok?: boolean }>("/admin/api/logout", { method: "POST" });
-      await loadStatus();
-    })();
+  getRequiredElement<HTMLButtonElement>("refresh-btn").addEventListener("click", () => {
+    void loadStatus();
+  });
+
+  getRequiredElement<HTMLButtonElement>("clear-token-btn").addEventListener("click", () => {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    tokenInput.value = "";
+    void loadStatus();
   });
 
   const endpointInput = getRequiredElement<HTMLInputElement>("mcp-endpoint-input");
@@ -749,73 +1174,6 @@ function init(): void {
     oauthSecretField.value = "";
     void saveMcpAuthConfig({ oauth_client_id: "", oauth_client_secret: "" });
   });
-
-  getRequiredElement<HTMLButtonElement>("refresh-btn").addEventListener("click", () => {
-    void loadStatus();
-  });
-
-  getRequiredElement<HTMLButtonElement>("clear-token-btn").addEventListener("click", () => {
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
-    tokenInput.value = "";
-    void loadStatus();
-  });
-
-  getRequiredElement<HTMLFormElement>("plugin-toggles-form").addEventListener("submit", (event) => {
-    event.preventDefault();
-    const updates: Record<string, boolean> = {};
-    const boxes = document.querySelectorAll<HTMLInputElement>("input[data-toggle-key]");
-    for (const box of boxes) {
-      const key = box.dataset["toggleKey"];
-      if (key && !box.disabled) {
-        updates[key] = box.checked;
-      }
-    }
-    const msgEl = getRequiredElement<HTMLElement>("toggles-save-msg");
-    const btn = getRequiredElement<HTMLButtonElement>("save-toggles-btn");
-    if (Object.keys(updates).length === 0) {
-      setBanner(msgEl, "当前所有开关均由环境变量托管", "warn");
-      return;
-    }
-    void saveConfigPayload(updates, msgEl, btn);
-  });
-
-  getRequiredElement<HTMLFormElement>("config-form").addEventListener("submit", (event) => {
-    event.preventDefault();
-    const keys: Record<string, string> = {};
-    for (const field of KEY_FIELDS) {
-      const value = getRequiredElement<HTMLInputElement>(field).value.trim();
-      if (value) {
-        keys[field] = value;
-      }
-    }
-    const msgEl = getRequiredElement<HTMLElement>("save-msg");
-    const btn = getRequiredElement<HTMLButtonElement>("save-btn");
-    if (Object.keys(keys).length === 0) {
-      setBanner(msgEl, "请输入需要更新的 API Key", "warn");
-      return;
-    }
-    void saveConfigPayload(keys, msgEl, btn).then((ok) => {
-      if (ok) {
-        for (const field of KEY_FIELDS) {
-          getRequiredElement<HTMLInputElement>(field).value = "";
-        }
-      }
-    });
-  });
-
-  for (const btn of document.querySelectorAll<HTMLButtonElement>(".clear-key-btn")) {
-    btn.addEventListener("click", () => {
-      const key = btn.dataset["key"];
-      if (!key) {
-        return;
-      }
-      void saveConfigPayload(
-        { [key]: "" },
-        getRequiredElement<HTMLElement>("save-msg"),
-        getRequiredElement<HTMLButtonElement>("save-btn")
-      );
-    });
-  }
 
   getRequiredElement<HTMLFormElement>("security-policy-form").addEventListener("submit", (event) => {
     event.preventDefault();

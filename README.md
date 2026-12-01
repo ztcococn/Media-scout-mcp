@@ -11,7 +11,7 @@
   - **双模式鉴权并存**：支持 `Authorization: Bearer <token>` 请求头直连（IDE/CLI），以及标准 **OAuth 2.0**（`authorization_code` + PKCE、`client_credentials`、`refresh_token` 及 RFC 9728 / RFC 8414 `/.well-known/*` 自动发现，适配 Gemini 等 Web 自定义连接器）。
   - `GET /health`：开放探活接口。
   - `/admin/api/*`：状态查看（掩码显示素材源 Key）、配置持久化、随机生成 MCP/OAuth 密钥、单源连通性测试（30 秒冷却保护）。
-- **D1 / SQLite（`migrations/0001_init.sql` + `migrations/0002_oauth.sql`）**：存储通过管理后台写入的 API Keys、MCP/OAuth 凭据、OAuth 授权码/令牌哈希及单源探活冷却记录。
+- **D1 / SQLite（统一建表脚本 `migrations/0001_init.sql`）**：存储通过管理后台写入的 API Keys、MCP/OAuth 凭据、OAuth 授权码/令牌哈希及单源探活冷却记录。
 - **Pages / Docker 内置控制台（`pages/`）**：静态控制台页面（含「MCP 接入与一键配置」、随机生成密钥、实时同步 Agent JSON）+ Pages Functions（通过 Service Binding `API_WORKER` 与 Worker 同域通信）。
 
 ## 插件目录结构与扩展方式

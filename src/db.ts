@@ -1,6 +1,9 @@
 /**
  * Cloudflare D1 persistence layer for provider keys, admin probe rate limits,
  * OAuth state, IP blacklists, and rate/brute-force counters.
+ *
+ * Includes short-TTL per-D1-instance in-memory caching for read-heavy config and
+ * blacklist lookups, and avoids write-on-read cleanup to preserve D1 free-tier quotas.
  */
 import type { ConfigurableKey, InternalConfigKey } from "./config.js";
 import { isBooleanConfigKey, isConfigurableKey, isPersistedConfigKey } from "./config.js";
@@ -18,8 +21,37 @@ export interface BlacklistEntry {
   created_at: number;
 }
 
+const READ_CACHE_TTL_MS = 20_000;
+
+interface ConfigCacheEntry {
+  expiresAt: number;
+  data: Record<string, string>;
+}
+
+interface BlacklistCacheEntry {
+  expiresAt: number;
+  entries: BlacklistEntry[];
+}
+
+const configCache = new WeakMap<D1Database, ConfigCacheEntry>();
+const blacklistCache = new WeakMap<D1Database, BlacklistCacheEntry>();
+
+function invalidateConfigCache(db: D1Database): void {
+  configCache.delete(db);
+}
+
+function invalidateBlacklistCache(db: D1Database): void {
+  blacklistCache.delete(db);
+}
+
 /** Load all persisted config entries from D1 (both configurable keys and internal keys). */
 export async function loadConfigFromD1(db: D1Database): Promise<Record<string, string>> {
+  const nowMs = Date.now();
+  const cached = configCache.get(db);
+  if (cached && cached.expiresAt > nowMs) {
+    return { ...cached.data };
+  }
+
   const result = await db
     .prepare("SELECT key, value FROM provider_config")
     .all<{ key: string; value: string }>();
@@ -30,7 +62,9 @@ export async function loadConfigFromD1(db: D1Database): Promise<Record<string, s
       out[row.key] = row.value;
     }
   }
-  return out;
+
+  configCache.set(db, { expiresAt: nowMs + READ_CACHE_TTL_MS, data: out });
+  return { ...out };
 }
 
 function upsertConfigStmt(db: D1Database, key: string, value: string): D1PreparedStatement {
@@ -64,11 +98,14 @@ export async function saveConfigToD1(
 
   if (statements.length > 0) {
     await db.batch(statements);
+    invalidateConfigCache(db);
   }
 
   if ("oauth_client_id" in updates || "oauth_client_secret" in updates) {
-    await db.prepare("DELETE FROM oauth_tokens").run();
-    await db.prepare("DELETE FROM oauth_codes").run();
+    await db.batch([
+      db.prepare("DELETE FROM oauth_tokens"),
+      db.prepare("DELETE FROM oauth_codes")
+    ]);
   }
 }
 
@@ -90,6 +127,7 @@ export async function saveInternalConfigToD1(
   }
   if (statements.length > 0) {
     await db.batch(statements);
+    invalidateConfigCache(db);
   }
 }
 
@@ -226,27 +264,44 @@ export async function claimProbeThrottle(
   return { allowed: false, retryAfterSeconds: retryAfter };
 }
 
+/**
+ * Read active IP blacklist entries without mutating D1 on every request.
+ * Expired entries are filtered in SQL/memory and pruned lazily during writes.
+ */
 export async function listActiveBlacklistEntries(
   db: D1Database,
   nowSec = Math.floor(Date.now() / 1000)
 ): Promise<BlacklistEntry[]> {
-  await db.prepare("DELETE FROM ip_blacklist WHERE expires_at > 0 AND expires_at <= ?1").bind(nowSec).run();
+  const nowMs = Date.now();
+  const cached = blacklistCache.get(db);
+  if (cached && cached.expiresAt > nowMs) {
+    return cached.entries.filter((e) => e.expires_at === 0 || e.expires_at > nowSec);
+  }
+
   const res = await db
     .prepare(
-      "SELECT ip, reason, source, expires_at, created_at FROM ip_blacklist ORDER BY created_at DESC"
+      "SELECT ip, reason, source, expires_at, created_at FROM ip_blacklist " +
+        "WHERE expires_at = 0 OR expires_at > ?1 ORDER BY created_at DESC"
     )
+    .bind(nowSec)
     .all<BlacklistEntry>();
-  return res.results;
+
+  blacklistCache.set(db, { expiresAt: nowMs + READ_CACHE_TTL_MS, entries: res.results });
+  return [...res.results];
 }
 
 export async function upsertBlacklistEntry(db: D1Database, entry: BlacklistEntry): Promise<void> {
-  await db
-    .prepare(
-      "INSERT INTO ip_blacklist (ip, reason, source, expires_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5) " +
-        "ON CONFLICT(ip) DO UPDATE SET reason = excluded.reason, source = excluded.source, expires_at = excluded.expires_at, created_at = excluded.created_at"
-    )
-    .bind(entry.ip, entry.reason, entry.source, entry.expires_at, entry.created_at)
-    .run();
+  const nowSec = Math.floor(Date.now() / 1000);
+  await db.batch([
+    db.prepare("DELETE FROM ip_blacklist WHERE expires_at > 0 AND expires_at <= ?1").bind(nowSec),
+    db
+      .prepare(
+        "INSERT INTO ip_blacklist (ip, reason, source, expires_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5) " +
+          "ON CONFLICT(ip) DO UPDATE SET reason = excluded.reason, source = excluded.source, expires_at = excluded.expires_at, created_at = excluded.created_at"
+      )
+      .bind(entry.ip, entry.reason, entry.source, entry.expires_at, entry.created_at)
+  ]);
+  invalidateBlacklistCache(db);
 }
 
 export async function deleteBlacklistEntry(db: D1Database, ip: string): Promise<void> {
@@ -254,8 +309,12 @@ export async function deleteBlacklistEntry(db: D1Database, ip: string): Promise<
     db.prepare("DELETE FROM ip_blacklist WHERE ip = ?1").bind(ip),
     db.prepare("DELETE FROM ip_rate_counters WHERE ip = ?1 AND bucket = 'auth_fail'").bind(ip)
   ]);
+  invalidateBlacklistCache(db);
 }
 
+/**
+ * Increment a sliding-window IP counter in a single D1 round-trip using SQLite RETURNING.
+ */
 export async function incrementIpCounter(
   db: D1Database,
   ip: string,
@@ -264,24 +323,20 @@ export async function incrementIpCounter(
   nowSec = Math.floor(Date.now() / 1000)
 ): Promise<{ count: number; windowStart: number }> {
   const cutoff = nowSec - windowSec;
-  await db
+  const row = await db
     .prepare(
       "INSERT INTO ip_rate_counters (ip, bucket, window_start, count) VALUES (?1, ?2, ?3, 1) " +
         "ON CONFLICT(ip, bucket) DO UPDATE SET " +
         "count = CASE WHEN ip_rate_counters.window_start <= ?4 THEN 1 ELSE ip_rate_counters.count + 1 END, " +
-        "window_start = CASE WHEN ip_rate_counters.window_start <= ?4 THEN ?3 ELSE ip_rate_counters.window_start END"
+        "window_start = CASE WHEN ip_rate_counters.window_start <= ?4 THEN ?3 ELSE ip_rate_counters.window_start END " +
+        "RETURNING count, window_start"
     )
     .bind(ip, bucket, nowSec, cutoff)
-    .run();
-
-  const row = await db
-    .prepare("SELECT count, window_start FROM ip_rate_counters WHERE ip = ?1 AND bucket = ?2")
-    .bind(ip, bucket)
-    .first<{ count: number; window_start: number }>();
+    .first<{ count: number; windowStart: number }>();
 
   return {
     count: row?.count ?? 1,
-    windowStart: row?.window_start ?? nowSec
+    windowStart: row?.windowStart ?? nowSec
   };
 }
 

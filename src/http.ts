@@ -1,5 +1,6 @@
 /**
- * Fetch-based HTTP client with AbortController timeout and uniform error handling.
+ * Fetch-based HTTP client with AbortController timeout, concurrency limiting
+ * (to stay within Cloudflare Workers' 6-concurrent-connection cap), and uniform error handling.
  */
 
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -19,6 +20,36 @@ export class HttpError extends Error {
     this.name = "HttpError";
     this.status = status;
     this.body = body;
+  }
+}
+
+/** Lightweight async semaphore to bound concurrent outbound fetch calls. */
+class ConcurrencySemaphore {
+  private readonly max: number;
+  private active = 0;
+  private readonly queue: Array<() => void> = [];
+
+  constructor(max: number) {
+    this.max = Math.max(1, Math.floor(max));
+  }
+
+  async acquire(): Promise<void> {
+    if (this.active < this.max) {
+      this.active += 1;
+      return;
+    }
+    await new Promise<void>((resolve) => {
+      this.queue.push(resolve);
+    });
+    this.active += 1;
+  }
+
+  release(): void {
+    this.active = Math.max(0, this.active - 1);
+    const next = this.queue.shift();
+    if (next) {
+      next();
+    }
   }
 }
 
@@ -52,11 +83,13 @@ export class HttpClient {
   private readonly defaultTimeoutMs: number;
   private readonly defaultHeaders: Record<string, string>;
   private readonly fetchImpl: FetchLike;
+  private readonly semaphore: ConcurrencySemaphore;
 
   constructor(options: {
     timeoutMs: number;
     userAgent: string;
     fetchImpl?: FetchLike | undefined;
+    maxConcurrency?: number | undefined;
   }) {
     this.defaultTimeoutMs = options.timeoutMs;
     this.defaultHeaders = {
@@ -64,11 +97,15 @@ export class HttpClient {
       "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"
     };
     this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
+    // Default to 5 to stay safely below Cloudflare Workers' 6-connection limit per request.
+    this.semaphore = new ConcurrencySemaphore(options.maxConcurrency ?? 5);
   }
 
   async request(url: string, options: HttpRequestOptions = {}): Promise<Response> {
     const targetUrl = buildUrl(url, options.params);
     const timeoutMs = options.timeoutMs ?? this.defaultTimeoutMs;
+
+    await this.semaphore.acquire();
     const controller = new AbortController();
     const timer = setTimeout(() => {
       controller.abort();
@@ -95,6 +132,7 @@ export class HttpClient {
       throw err instanceof Error ? err : new Error(String(err));
     } finally {
       clearTimeout(timer);
+      this.semaphore.release();
     }
   }
 
