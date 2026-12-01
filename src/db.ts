@@ -332,11 +332,11 @@ export async function incrementIpCounter(
         "RETURNING count, window_start"
     )
     .bind(ip, bucket, nowSec, cutoff)
-    .first<{ count: number; windowStart: number }>();
+    .first<{ count: number; window_start: number }>();
 
   return {
     count: row?.count ?? 1,
-    windowStart: row?.windowStart ?? nowSec
+    windowStart: row?.window_start ?? nowSec
   };
 }
 
