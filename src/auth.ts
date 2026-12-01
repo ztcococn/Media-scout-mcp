@@ -7,7 +7,7 @@ const decoder = new TextDecoder();
 
 export const ADMIN_SESSION_COOKIE = "ms_admin_session";
 export const ADMIN_SESSION_TTL_SEC = 86400;
-const PBKDF2_ITERATIONS = 100_000;
+const PBKDF2_ITERATIONS = 40_000;
 
 function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");

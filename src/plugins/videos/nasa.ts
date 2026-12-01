@@ -9,7 +9,7 @@ import {
 } from "../shared/nasa.js";
 import type { PluginRuntime, VideoPlugin } from "../types.js";
 
-const MAX_VIDEO_ASSET_FETCHES = 8;
+const MAX_VIDEO_ASSET_FETCHES = 5;
 
 export const nasaVideoPlugin: VideoPlugin = {
   id: "nasa",

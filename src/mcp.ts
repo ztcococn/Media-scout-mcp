@@ -1,17 +1,75 @@
 /**
  * Stateless MCP Streamable HTTP server for Cloudflare Workers.
  * Exposes exactly 3 search tools: search_images, search_videos, search_audio.
+ * Uses Cloudflare Cache API (caches.default) when available for 10-minute edge result caching.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/cfworker";
 import { z } from "zod";
+import type { SearchEnvelope } from "./aggregator.js";
 import { aggregateAudio, aggregateImages, aggregateVideos, emptyEnvelope } from "./aggregator.js";
 import type { Settings } from "./config.js";
 import type { FetchLike } from "./http.js";
 import { HttpClient } from "./http.js";
 import { PluginRegistry } from "./plugins/index.js";
 import { SERVICE_NAME, SERVICE_VERSION } from "./version.js";
+
+const EDGE_CACHE_TTL_SEC = 600;
+
+interface EdgeCacheLike {
+  match(request: Request): Promise<Response | undefined>;
+  put(request: Request, response: Response): Promise<void>;
+}
+
+function getEdgeCache(): EdgeCacheLike | undefined {
+  const g = globalThis as unknown as { caches?: { default?: EdgeCacheLike } };
+  return g.caches?.default;
+}
+
+async function withEdgeCache(
+  cacheKeyParts: Record<string, string | number | undefined>,
+  compute: () => Promise<SearchEnvelope>
+): Promise<SearchEnvelope> {
+  const cache = getEdgeCache();
+  if (!cache) {
+    return compute();
+  }
+
+  const url = new URL("https://media-scout-cache.internal/search");
+  for (const key of Object.keys(cacheKeyParts).sort()) {
+    const val = cacheKeyParts[key];
+    if (val !== undefined && val !== "") {
+      url.searchParams.set(key, String(val));
+    }
+  }
+  const cacheReq = new Request(url.toString(), { method: "GET" });
+
+  try {
+    const hit = await cache.match(cacheReq);
+    if (hit) {
+      return (await hit.json()) as SearchEnvelope;
+    }
+  } catch {
+    // Cache read error — fall through to live search
+  }
+
+  const result = await compute();
+  if (result.returned > 0) {
+    try {
+      const resp = new Response(JSON.stringify(result), {
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": `public, max-age=${EDGE_CACHE_TTL_SEC}`
+        }
+      });
+      await cache.put(cacheReq, resp);
+    } catch {
+      // Cache write error — non-fatal
+    }
+  }
+  return result;
+}
 
 const INSTRUCTIONS =
   "media-scout-mcp: aggregated free image / video B-roll / music & sfx search " +
@@ -84,13 +142,26 @@ export function createMcpServer(
         return textResult(emptyEnvelope(query, "query must not be empty"));
       }
       const limit = Math.max(1, Math.min(Math.trunc(args.limit || 10), 30));
-      const payload = await aggregateImages(registry, {
-        query,
-        orientation: args.orientation,
-        imageType: args.image_type,
-        sources: args.sources,
-        limit
-      });
+      const payload = await withEdgeCache(
+        {
+          tool: "images",
+          v: SERVICE_VERSION,
+          enabled: registry.enabledNames("images").join(","),
+          q: query.toLowerCase(),
+          orientation: args.orientation,
+          image_type: args.image_type,
+          sources: args.sources.trim().toLowerCase(),
+          limit
+        },
+        () =>
+          aggregateImages(registry, {
+            query,
+            orientation: args.orientation,
+            imageType: args.image_type,
+            sources: args.sources,
+            limit
+          })
+      );
       return textResult(payload);
     }
   );
@@ -128,15 +199,30 @@ export function createMcpServer(
         return textResult(emptyEnvelope(query, "query must not be empty"));
       }
       const limit = Math.max(1, Math.min(Math.trunc(args.limit || 8), 20));
-      const payload = await aggregateVideos(registry, {
-        query,
-        orientation: args.orientation,
-        minDuration: args.min_duration,
-        maxDuration: args.max_duration,
-        quality: args.quality,
-        limit,
-        sources: args.sources
-      });
+      const payload = await withEdgeCache(
+        {
+          tool: "videos",
+          v: SERVICE_VERSION,
+          enabled: registry.enabledNames("videos").join(","),
+          q: query.toLowerCase(),
+          orientation: args.orientation,
+          min_duration: args.min_duration,
+          max_duration: args.max_duration,
+          quality: args.quality,
+          sources: args.sources.trim().toLowerCase(),
+          limit
+        },
+        () =>
+          aggregateVideos(registry, {
+            query,
+            orientation: args.orientation,
+            minDuration: args.min_duration,
+            maxDuration: args.max_duration,
+            quality: args.quality,
+            limit,
+            sources: args.sources
+          })
+      );
       return textResult(payload);
     }
   );
@@ -156,7 +242,11 @@ export function createMcpServer(
           .describe("music (BGM) | sfx (transitions/ambience) | any."),
         min_duration: z.number().optional().describe("Shortest track length in seconds."),
         max_duration: z.number().optional().describe("Longest track length in seconds."),
-        limit: z.number().default(10).describe("Total tracks to return (1-30).")
+        limit: z.number().default(10).describe("Total tracks to return (1-30)."),
+        sources: z
+          .string()
+          .default("auto")
+          .describe('"auto" = every enabled audio source, or comma-separated e.g. "openverse,mixkit", "wikimedia", "coverr".')
       }
     },
     async (args) => {
@@ -165,13 +255,28 @@ export function createMcpServer(
         return textResult(emptyEnvelope(query, "query must not be empty"));
       }
       const limit = Math.max(1, Math.min(Math.trunc(args.limit || 10), 30));
-      const payload = await aggregateAudio(registry, {
-        query,
-        audioType: args.audio_type,
-        minDuration: args.min_duration,
-        maxDuration: args.max_duration,
-        limit
-      });
+      const payload = await withEdgeCache(
+        {
+          tool: "audio",
+          v: SERVICE_VERSION,
+          enabled: registry.enabledNames("audio").join(","),
+          q: query.toLowerCase(),
+          audio_type: args.audio_type,
+          min_duration: args.min_duration,
+          max_duration: args.max_duration,
+          sources: args.sources.trim().toLowerCase(),
+          limit
+        },
+        () =>
+          aggregateAudio(registry, {
+            query,
+            audioType: args.audio_type,
+            minDuration: args.min_duration,
+            maxDuration: args.max_duration,
+            limit,
+            sources: args.sources
+          })
+      );
       return textResult(payload);
     }
   );

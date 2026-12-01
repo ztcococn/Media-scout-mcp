@@ -1,6 +1,6 @@
 /**
- * Aggregation layer — concurrent fan-out to category plugins, graceful degradation,
- * round-robin merging, and response envelope construction.
+ * Aggregation layer — concurrent fan-out to category plugins, per-plugin timeout budget,
+ * graceful degradation, round-robin merging, and response envelope construction.
  */
 import type { AudioType, ImageType, MediaResult, Orientation, VideoQuality } from "./models.js";
 import { serializeAudioResult, serializeImageResult, serializeVideoResult } from "./models.js";
@@ -9,6 +9,8 @@ import type { PluginRuntime } from "./plugins/types.js";
 import { interleaveResults } from "./utils.js";
 
 const MAX_PER_SOURCE_FETCH = 80;
+const PLUGIN_BUDGET_MS = 8000;
+const CJK_RE = /[\u4e00-\u9fff]/;
 
 export interface SearchEnvelope {
   query: string;
@@ -25,6 +27,25 @@ function excMessage(reason: unknown): string {
     return `${reason.name}: ${reason.message}`.slice(0, 280);
   }
   return String(reason).slice(0, 280);
+}
+
+function withBudget<T>(promise: Promise<T>, budgetMs: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} exceeded ${budgetMs}ms aggregation budget`));
+    }, budgetMs);
+
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err: unknown) => {
+        clearTimeout(timer);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    );
+  });
 }
 
 export function emptyEnvelope(
@@ -47,7 +68,9 @@ async function gatherPlugins<T extends MediaResult>(
   tasks: ReadonlyArray<{ id: string; runtime: PluginRuntime; promise: Promise<T[]> }>,
   errors: string[]
 ): Promise<T[][]> {
-  const settled = await Promise.allSettled(tasks.map((t) => t.promise));
+  const settled = await Promise.allSettled(
+    tasks.map((t) => withBudget(t.promise, PLUGIN_BUDGET_MS, t.id))
+  );
   const ok: T[][] = [];
 
   for (let i = 0; i < tasks.length; i++) {
@@ -77,11 +100,22 @@ export async function aggregateImages(
   }
 ): Promise<SearchEnvelope> {
   const errors: string[] = [];
-  const { plugins, notes, errors: resolveErrors } = registry.resolveImages(
+  const { plugins: resolvedPlugins, notes, errors: resolveErrors } = registry.resolveImages(
     options.sources,
     options.imageType
   );
   errors.push(...resolveErrors);
+
+  const requested = (options.sources || "auto").trim().toLowerCase();
+  const isAutoSources = requested === "" || requested === "auto" || requested === "all";
+  let plugins = resolvedPlugins;
+  if (isAutoSources && !CJK_RE.test(options.query) && plugins.length > 1) {
+    const withoutCn = plugins.filter((p) => p.plugin.id !== "cn_web");
+    if (withoutCn.length > 0 && withoutCn.length < plugins.length) {
+      plugins = withoutCn;
+      notes.push("cn_web skipped for non-Chinese auto query (pass sources='cn_web' to include it explicitly)");
+    }
+  }
 
   if (plugins.length === 0) {
     if (errors.length === 0) {

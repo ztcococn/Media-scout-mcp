@@ -6,7 +6,7 @@ import type { PluginRuntime, VideoPlugin } from "../types.js";
 const SEARCH_URL = "https://archive.org/advancedsearch.php";
 const LICENSE_LABEL =
   "Public Domain (Internet Archive — Prelinger collection) — free for commercial use";
-const MAX_METADATA_FETCHES = 8;
+const MAX_METADATA_FETCHES = 5;
 
 export function iaLengthToSeconds(raw: unknown): number {
   if (raw === null || raw === undefined) {

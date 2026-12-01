@@ -2,8 +2,8 @@
  * Edge/Docker IP security guard:
  * - IP blacklist (exact IPv4/IPv6 + IPv4 CIDR)
  * - Known vulnerability-scanner / aggressive crawler detection
- * - Sliding-window per-IP rate limiting
- * - Automatic temporary IP ban on repeated auth failures (anti-bruteforce)
+ * - Isolate-local in-memory sliding-window per-IP rate limiting (zero D1 writes on normal traffic)
+ * - Automatic temporary IP ban on repeated auth failures (anti-bruteforce, persisted in D1)
  */
 import type { Settings } from "./config.js";
 import type { BlacklistEntry } from "./db.js";
@@ -29,6 +29,41 @@ const TRAP_PATHS = [
   "/actuator",
   "/vendor/phpunit"
 ] as const;
+
+interface MemoryRateEntry {
+  windowStart: number;
+  count: number;
+}
+
+const MAX_RATE_BUCKETS = 2048;
+const memoryRateMap = new Map<string, MemoryRateEntry>();
+
+function incrementMemoryRateCounter(
+  key: string,
+  windowSec: number,
+  nowSec: number
+): MemoryRateEntry {
+  if (memoryRateMap.size >= MAX_RATE_BUCKETS) {
+    const cutoff = nowSec - windowSec;
+    for (const [k, v] of memoryRateMap.entries()) {
+      if (v.windowStart <= cutoff) {
+        memoryRateMap.delete(k);
+      }
+    }
+    if (memoryRateMap.size >= MAX_RATE_BUCKETS) {
+      memoryRateMap.clear();
+    }
+  }
+
+  const existing = memoryRateMap.get(key);
+  if (!existing || existing.windowStart <= nowSec - windowSec) {
+    const fresh: MemoryRateEntry = { windowStart: nowSec, count: 1 };
+    memoryRateMap.set(key, fresh);
+    return fresh;
+  }
+  existing.count += 1;
+  return existing;
+}
 
 export function extractClientIp(request: Request): string {
   const cfIp = (request.headers.get("cf-connecting-ip") ?? "").trim();
@@ -93,7 +128,6 @@ export function isValidBlacklistTarget(raw: string): string | undefined {
   if (parseIpv4Int(cleaned) !== undefined) {
     return cleaned;
   }
-  // Basic IPv6 literal check
   if (cleaned.includes(":") && /^[0-9a-f:]+$/.test(cleaned)) {
     return cleaned;
   }
@@ -198,7 +232,7 @@ export async function enforceIpSecurity(params: {
       1,
       Math.round(settings.security.rateLimitRpm * (params.rateMultiplier ?? 1))
     );
-    const counter = await incrementIpCounter(env.DB, clientIp, `rate:${rateBucket}`, 60, nowSec);
+    const counter = incrementMemoryRateCounter(`${clientIp}:${rateBucket}`, 60, nowSec);
     if (counter.count > limit) {
       const retryAfter = Math.max(1, 60 - (nowSec - counter.windowStart));
       return {
