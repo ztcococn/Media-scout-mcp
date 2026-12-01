@@ -118,7 +118,7 @@ const SOURCE_KEY_MAP: Record<string, SourceKeyMeta> = {
   pexels: { configKey: "pexels_api_key", envName: "PEXELS_API_KEY", label: "Pexels API Key" },
   pixabay: { configKey: "pixabay_api_key", envName: "PIXABAY_API_KEY", label: "Pixabay API Key" },
   unsplash: { configKey: "unsplash_access_key", envName: "UNSPLASH_ACCESS_KEY", label: "Unsplash Access Key" },
-  openverse: { configKey: "openverse_api_key", envName: "OPENVERSE_API_KEY", label: "Openverse API Key（可选，免匿名 5/h 限流）" },
+  openverse: { configKey: "openverse_api_key", envName: "OPENVERSE_API_KEY", label: "Openverse API Key" },
   coverr: { configKey: "coverr_api_key", envName: "COVERR_API_KEY", label: "Coverr API Key" }
 };
 
@@ -495,7 +495,7 @@ function renderSourcesGrid(): void {
       const keyInput = document.createElement("input");
       keyInput.type = "password";
       keyInput.autocomplete = "off";
-      keyInput.placeholder = `输入新 ${keyMeta.envName}…`;
+      keyInput.placeholder = "输入 API Key";
 
       const saveKeyBtn = document.createElement("button");
       saveKeyBtn.type = "button";
@@ -559,7 +559,7 @@ function renderSourcesGrid(): void {
       probeOutput.textContent = cached.text;
     } else {
       probeOutput.className = "probe-result";
-      probeOutput.textContent = "30 秒单源探活冷却保护";
+      probeOutput.textContent = "";
     }
 
     const probeBtn = document.createElement("button");
@@ -771,7 +771,7 @@ function populateAccountAndSystemPanel(data: StatusResponse, session: SessionRes
   if (data.admin_account.from_env) {
     modeBadge.className = "badge badge-warn";
     modeBadge.textContent = "Env 托管";
-    hint.textContent = `当前管理员账号（${data.admin_account.username ?? ""}）由环境变量 ADMIN_USER / ADMIN_PASS 托管，请在 Cloudflare Secret 或 .env 中修改。`;
+    hint.textContent = `当前管理员账号（${data.admin_account.username ?? ""}）由环境变量托管，请在部署配置中修改。`;
     curWrap.hidden = true;
     userField.value = data.admin_account.username ?? "";
     userField.readOnly = true;
@@ -781,9 +781,8 @@ function populateAccountAndSystemPanel(data: StatusResponse, session: SessionRes
   }
 
   modeBadge.className = data.admin_account.configured ? "badge badge-ok" : "badge badge-off";
-  modeBadge.textContent = data.admin_account.configured ? "数据库托管" : "未配置";
-  hint.textContent =
-    "未在环境变量配置 ADMIN_USER / ADMIN_PASS 时，可在此设置或修改数据库保存的后台登录账号密码（PBKDF2-SHA256 哈希存储）。";
+  modeBadge.textContent = data.admin_account.configured ? "已配置" : "未配置";
+  hint.textContent = "修改当前后台管理员的用户名与密码。";
   userField.readOnly = false;
   passField.readOnly = false;
   saveBtn.disabled = false;
@@ -803,9 +802,7 @@ function updateAuthShell(session: SessionResponse): void {
   const setupForm = getRequiredElement<HTMLFormElement>("setup-admin-form");
   const logoutBtn = getRequiredElement<HTMLButtonElement>("logout-btn");
   const refreshBtn = getRequiredElement<HTMLButtonElement>("header-refresh-btn");
-  const ipPill = getRequiredElement<HTMLElement>("auth-ip-pill");
 
-  ipPill.textContent = `IP: ${session.client_ip}`;
   authGate.hidden = session.authenticated;
   mainPanels.hidden = !session.authenticated;
   tabNav.hidden = !session.authenticated;
@@ -813,15 +810,15 @@ function updateAuthShell(session: SessionResponse): void {
   logoutBtn.hidden = !session.authenticated;
 
   if (session.needs_setup) {
-    heading.textContent = "首次初始化管理员账号";
+    heading.textContent = "初始化管理员";
     loginForm.hidden = true;
     setupForm.hidden = false;
-    modeHint.textContent = "首次部署尚未设置后台管理员账号，请创建用户名与密码（密码将以 PBKDF2-SHA256 哈希存入 D1），创建完成前无法访问任何后台数据。";
+    modeHint.textContent = "请设置管理员账号与密码。";
   } else {
-    heading.textContent = "登录管理控制台";
+    heading.textContent = "登录";
     loginForm.hidden = false;
     setupForm.hidden = true;
-    modeHint.textContent = "请使用管理员账号密码登录控制台（连续失败将触发自动防爆破封禁）。";
+    modeHint.textContent = "请输入管理员账号与密码。";
   }
 }
 
@@ -829,14 +826,14 @@ async function loadStatus(): Promise<void> {
   const banner = getRequiredElement<HTMLElement>("status-banner");
   const serviceMeta = getRequiredElement<HTMLElement>("service-meta");
 
-  setBanner(banner, "正在检测登录状态…", "neutral");
+  setBanner(banner, "", "neutral");
   try {
     const sessRes = await fetchJsonWithTimeout<SessionResponse & ErrorResponse>("/admin/api/session", {
       headers: authHeaders()
     });
     if (!sessRes.ok) {
       serviceMeta.textContent = `受限 (${sessRes.status})`;
-      setBanner(banner, sessRes.data.error ?? "访问被安全策略拦截", "err");
+      setBanner(banner, sessRes.data.error ?? "访问被拒绝", "err");
       getRequiredElement<HTMLElement>("auth-gate").hidden = false;
       getRequiredElement<HTMLElement>("main-panels").hidden = true;
       getRequiredElement<HTMLElement>("tab-nav").hidden = true;
@@ -847,11 +844,7 @@ async function loadStatus(): Promise<void> {
     updateAuthShell(sessRes.data);
     if (!sessRes.data.authenticated) {
       serviceMeta.textContent = "未登录";
-      setBanner(
-        banner,
-        sessRes.data.needs_setup ? "请先完成管理员账号初始化" : "请先登录管理员账号",
-        "warn"
-      );
+      setBanner(banner, "", "neutral");
       return;
     }
 
@@ -868,7 +861,7 @@ async function loadStatus(): Promise<void> {
     pendingToggleChanges.clear();
     updateSaveTogglesButton();
 
-    serviceMeta.textContent = `v${res.data.version} · ${res.data.storage.toUpperCase()}`;
+    serviceMeta.textContent = `v${res.data.version}`;
     updateKpis(res.data);
     renderSourcesGrid();
     populateMcpAuthPanel(res.data);
@@ -876,7 +869,7 @@ async function loadStatus(): Promise<void> {
     populateAccountAndSystemPanel(res.data, latestSession);
 
     if (!res.data.auth_required) {
-      setGlobalBanner("当前未启用任何鉴权，建议前往「账号与系统」设置管理员密码或在「MCP 接入与鉴权」配置 Token。", "warn");
+      setGlobalBanner("建议在「MCP 接入与鉴权」中配置访问令牌。", "warn");
     } else {
       setGlobalBanner("", "none");
     }
@@ -1028,7 +1021,7 @@ function init(): void {
       const username = getRequiredElement<HTMLInputElement>("login-username").value.trim();
       const password = getRequiredElement<HTMLInputElement>("login-password").value;
       btn.disabled = true;
-      setBanner(banner, "正在验证账号密码…", "neutral");
+      setBanner(banner, "正在登录…", "neutral");
       try {
         const res = await fetchJsonWithTimeout<{ ok?: boolean; error?: string }>("/admin/api/login", {
           method: "POST",
@@ -1057,7 +1050,7 @@ function init(): void {
       const username = getRequiredElement<HTMLInputElement>("setup-username").value.trim();
       const password = getRequiredElement<HTMLInputElement>("setup-password").value;
       btn.disabled = true;
-      setBanner(banner, "正在初始化管理员账号…", "neutral");
+      setBanner(banner, "正在创建…", "neutral");
       try {
         const res = await fetchJsonWithTimeout<{ ok?: boolean; error?: string }>("/admin/api/setup", {
           method: "POST",
@@ -1065,13 +1058,13 @@ function init(): void {
           body: JSON.stringify({ username, password })
         });
         if (!res.ok) {
-          setBanner(banner, res.data.error ?? `初始化失败（HTTP ${res.status}）`, "err");
+          setBanner(banner, res.data.error ?? `创建失败（HTTP ${res.status}）`, "err");
           return;
         }
         getRequiredElement<HTMLInputElement>("setup-password").value = "";
         await loadStatus();
       } catch (err: unknown) {
-        setBanner(banner, err instanceof Error ? err.message : "初始化请求失败", "err");
+        setBanner(banner, err instanceof Error ? err.message : "请求失败", "err");
       } finally {
         btn.disabled = false;
       }
@@ -1140,7 +1133,7 @@ function init(): void {
       updates["oauth_client_secret"] = oauthSecretField.value.trim();
     }
     if (Object.keys(updates).length === 0) {
-      setBanner(getRequiredElement<HTMLElement>("auth-save-msg"), "当前鉴权项由 Env/Secret 托管，无法从网页修改", "warn");
+      setBanner(getRequiredElement<HTMLElement>("auth-save-msg"), "当前鉴权项由环境变量托管", "warn");
       return;
     }
     void saveMcpAuthConfig(updates);
@@ -1148,7 +1141,7 @@ function init(): void {
 
   getRequiredElement<HTMLButtonElement>("clear-oauth-btn").addEventListener("click", () => {
     if (oauthIdField.readOnly || oauthSecretField.readOnly) {
-      setBanner(getRequiredElement<HTMLElement>("auth-save-msg"), "OAuth 由 Env/Secret 托管，请在环境变量修改", "warn");
+      setBanner(getRequiredElement<HTMLElement>("auth-save-msg"), "OAuth 由环境变量托管", "warn");
       return;
     }
     oauthIdField.value = "";
@@ -1227,7 +1220,7 @@ function init(): void {
       const username = getRequiredElement<HTMLInputElement>("account-username").value.trim();
       const password = getRequiredElement<HTMLInputElement>("account-password").value;
       btn.disabled = true;
-      setBanner(msgEl, "正在更新管理员账号…", "neutral");
+      setBanner(msgEl, "正在保存…", "neutral");
       try {
         const res = await fetchJsonWithTimeout<{ ok?: boolean; error?: string }>("/admin/api/account", {
           method: "POST",
@@ -1238,7 +1231,7 @@ function init(): void {
           setBanner(msgEl, res.data.error ?? `保存失败（HTTP ${res.status}）`, "err");
           return;
         }
-        setBanner(msgEl, `已启用管理员账号 ${username}，会话已更新`, "ok");
+        setBanner(msgEl, `已更新管理员账号 ${username}`, "ok");
         await loadStatus();
       } catch (err: unknown) {
         setBanner(msgEl, err instanceof Error ? err.message : "保存失败", "err");

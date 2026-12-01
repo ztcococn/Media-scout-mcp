@@ -13,7 +13,7 @@
           <div class="brand-mark" aria-hidden="true">MS</div>
           <div>
             <h1>media-scout-mcp</h1>
-            <p class="subtitle">Cloudflare Workers + Pages + D1 多源素材检索控制台</p>
+            <p class="subtitle">素材检索控制台</p>
           </div>
         </div>
         <div class="header-right">
@@ -79,10 +79,9 @@
       <section id="auth-gate" class="auth-gate" aria-labelledby="auth-heading">
         <div class="card auth-card">
           <div class="section-head">
-            <h2 id="auth-heading">登录管理控制台</h2>
-            <span id="auth-ip-pill" class="badge badge-off">检测中</span>
+            <h2 id="auth-heading">登录</h2>
           </div>
-          <p id="auth-mode-hint" class="hint">正在检测后台鉴权模式…</p>
+          <p id="auth-mode-hint" class="hint">正在加载…</p>
 
           <form id="password-login-form" class="stack-form" hidden>
             <div class="field">
@@ -94,21 +93,21 @@
               <input id="login-password" type="password" autocomplete="current-password" placeholder="输入管理员密码" required />
             </div>
             <div class="form-footer">
-              <button id="login-submit-btn" type="submit" class="btn btn-primary btn-block">登录控制台</button>
+              <button id="login-submit-btn" type="submit" class="btn btn-primary btn-block">登录</button>
             </div>
           </form>
 
           <form id="setup-admin-form" class="stack-form" hidden>
             <div class="field">
               <label for="setup-username">设置管理员用户名</label>
-              <input id="setup-username" type="text" autocomplete="username" placeholder="2-64 位非空白字符，例如 admin" required />
+              <input id="setup-username" type="text" autocomplete="username" placeholder="用户名" required />
             </div>
             <div class="field">
-              <label for="setup-password">设置管理员密码（至少 8 位）</label>
-              <input id="setup-password" type="password" autocomplete="new-password" placeholder="至少 8 位字符" required />
+              <label for="setup-password">管理员密码</label>
+              <input id="setup-password" type="password" autocomplete="new-password" placeholder="至少 8 位" required />
             </div>
             <div class="form-footer">
-              <button id="setup-submit-btn" type="submit" class="btn btn-primary btn-block">创建管理员并进入控制台</button>
+              <button id="setup-submit-btn" type="submit" class="btn btn-primary btn-block">创建并登录</button>
             </div>
           </form>
 
@@ -119,7 +118,7 @@
       <div id="main-panels" class="workspace" hidden>
         <p id="global-banner" class="global-banner" role="status" aria-live="polite" hidden></p>
 
-        <!-- TAB 1: 数据源与插件（一站式：状态 + 分类开关 + 内联 API Key + 连通性测试） -->
+        <!-- TAB 1: 数据源与插件 -->
         <section
           id="tab-panel-sources"
           class="tab-panel"
@@ -193,7 +192,7 @@
                 <span class="badge badge-ok">Streamable HTTP</span>
               </div>
               <p class="hint">
-                支持 Bearer Token 与 OAuth 2.0 并存：IDE/CLI 客户端使用 Bearer Token；Gemini 等 Web 连接器使用 MCP 网址 + OAuth 凭据。
+                配置客户端连接地址与鉴权凭据。
               </p>
 
               <form id="mcp-auth-form" class="stack-form">
@@ -206,9 +205,9 @@
                 </div>
 
                 <div class="field">
-                  <label for="mcp-token-field">MCP 访问令牌（Bearer Token）</label>
+                  <label for="mcp-token-field">Bearer Token</label>
                   <div class="inline-actions">
-                    <input id="mcp-token-field" type="text" autocomplete="off" placeholder="留空表示不启用静态 Bearer Token" />
+                    <input id="mcp-token-field" type="text" autocomplete="off" placeholder="留空则不启用" />
                     <button id="gen-mcp-token-btn" type="button" class="btn btn-secondary btn-sm">随机生成</button>
                     <button id="copy-mcp-token-btn" type="button" class="btn btn-secondary btn-sm">复制</button>
                   </div>
@@ -226,9 +225,9 @@
                 </div>
 
                 <div class="field">
-                  <label for="oauth-client-secret-field">OAuth 2.0 客户端密钥（Client Secret）</label>
+                  <label for="oauth-client-secret-field">OAuth 2.0 Client Secret</label>
                   <div class="inline-actions">
-                    <input id="oauth-client-secret-field" type="text" autocomplete="off" placeholder="40 位随机密钥" />
+                    <input id="oauth-client-secret-field" type="text" autocomplete="off" placeholder="Client Secret" />
                     <button id="gen-oauth-secret-btn" type="button" class="btn btn-secondary btn-sm">随机生成</button>
                     <button id="copy-oauth-secret-btn" type="button" class="btn btn-secondary btn-sm">复制</button>
                   </div>
@@ -248,16 +247,15 @@
                 <button id="copy-agent-json-btn" type="button" class="btn btn-primary btn-sm">一键复制 JSON</button>
               </div>
               <p class="hint">
-                适用于 Antigravity / Cursor / Claude Code 等支持 Streamable HTTP 的客户端，修改左侧端点或令牌将实时同步。
+                复制以下配置到 MCP 客户端，修改左侧内容将实时同步。
               </p>
               <pre id="agent-json-pre" class="code-block" tabindex="0"></pre>
 
               <div class="info-callout">
-                <h3>Web 连接器（OAuth 2.0）接入要点</h3>
+                <h3>OAuth 2.0 端点</h3>
                 <ul class="compact-list">
-                  <li>自动发现端点：<code>/.well-known/oauth-authorization-server</code></li>
-                  <li>授权地址：<code>/oauth/authorize</code> · 令牌地址：<code>/oauth/token</code></li>
-                  <li>修改 OAuth ID/密钥后，现有已签发的 OAuth 令牌会自动失效。</li>
+                  <li>自动发现：<code>/.well-known/oauth-authorization-server</code></li>
+                  <li>授权：<code>/oauth/authorize</code> · 令牌：<code>/oauth/token</code></li>
                 </ul>
               </div>
             </div>
@@ -279,14 +277,14 @@
                 <span id="client-ip-hint" class="badge badge-off">当前 IP：检测中</span>
               </div>
               <p class="hint">
-                单 IP 频控默认在 Worker 内存滑动窗口执行（0 D1 写入），防爆破黑名单持久化至 D1；请勿开启 Cloudflare Bot Fight Mode 以免误杀 MCP 客户端。
+                配置基础访问防护与黑名单规则。
               </p>
 
               <form id="security-policy-form" class="stack-form">
                 <label class="switch-card" for="security_block_crawlers">
                   <div class="switch-card-text">
                     <strong>反爬虫与敏感路径拦截</strong>
-                    <span>拦截常见漏洞扫描器 UA 及 /.env、/wp-login.php 等陷阱路径</span>
+                    <span>拦截常见漏洞扫描器 UA 及敏感探测路径</span>
                   </div>
                   <input id="security_block_crawlers" type="checkbox" class="switch-input" />
                 </label>
@@ -295,12 +293,12 @@
                   <label class="switch-card plain" for="security_rate_limit_enabled">
                     <div class="switch-card-text">
                       <strong>单 IP 频率限制</strong>
-                      <span>按分钟内存滑动窗口限制高频请求（不消耗 D1 写入）</span>
+                      <span>限制单个 IP 每分钟的请求次数</span>
                     </div>
                     <input id="security_rate_limit_enabled" type="checkbox" class="switch-input" />
                   </label>
                   <div class="field compact-field">
-                    <label for="security_rate_limit_rpm">每分钟请求上限（RPM）</label>
+                    <label for="security_rate_limit_rpm">每分钟上限 (RPM)</label>
                     <input id="security_rate_limit_rpm" type="number" min="10" max="6000" value="120" />
                   </div>
                 </div>
@@ -309,7 +307,7 @@
                   <label class="switch-card plain" for="security_bruteforce_enabled">
                     <div class="switch-card-text">
                       <strong>防爆破自动拉黑</strong>
-                      <span>认证连续失败达到阈值后自动临时封禁该 IP</span>
+                      <span>认证连续失败达到阈值后临时封禁该 IP</span>
                     </div>
                     <input id="security_bruteforce_enabled" type="checkbox" class="switch-input" />
                   </label>
@@ -319,7 +317,7 @@
                       <input id="security_bruteforce_max_failures" type="number" min="2" max="50" value="5" />
                     </div>
                     <div class="field">
-                      <label for="security_bruteforce_ban_sec">自动封禁时长（秒）</label>
+                      <label for="security_bruteforce_ban_sec">封禁时长 (秒)</label>
                       <input id="security_bruteforce_ban_sec" type="number" min="60" max="604800" value="1800" />
                     </div>
                   </div>
@@ -395,21 +393,21 @@
                 <span id="account-mode-badge" class="badge badge-off">检测中</span>
               </div>
               <p id="account-hint" class="hint">
-                未在环境变量配置 <code>ADMIN_USER</code> / <code>ADMIN_PASS</code> 时，可在此设置数据库保存的后台账号密码（PBKDF2-SHA256 哈希存储）。
+                修改当前后台管理员的用户名与密码。
               </p>
 
               <form id="account-form" class="stack-form">
                 <div id="current-pass-wrap" class="field" hidden>
                   <label for="account-current-password">当前密码</label>
-                  <input id="account-current-password" type="password" autocomplete="current-password" placeholder="修改已有账号时必填当前密码" />
+                  <input id="account-current-password" type="password" autocomplete="current-password" placeholder="输入当前密码" />
                 </div>
                 <div class="field">
                   <label for="account-username">管理员用户名</label>
-                  <input id="account-username" type="text" autocomplete="username" placeholder="2-64 位非空白字符" required />
+                  <input id="account-username" type="text" autocomplete="username" placeholder="用户名" required />
                 </div>
                 <div class="field">
-                  <label for="account-password">新密码（至少 8 位）</label>
-                  <input id="account-password" type="password" autocomplete="new-password" placeholder="至少 8 位字符" required />
+                  <label for="account-password">新密码</label>
+                  <input id="account-password" type="password" autocomplete="new-password" placeholder="至少 8 位" required />
                 </div>
                 <div class="form-footer">
                   <button id="save-account-btn" type="submit" class="btn btn-primary">保存管理员账号密码</button>
