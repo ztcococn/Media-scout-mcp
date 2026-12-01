@@ -1,0 +1,15 @@
+node_modules/
+dist/
+pages/dist/
+.wrangler/
+pages/.wrangler/
+.git/
+.github/
+.env
+.env.*
+!.env.example
+.dev.vars
+data/
+coverage/
+*.tsbuildinfo
+.DS_Store

@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["@cloudflare/workers-types"]
+  },
+  "include": [
+    "pages/src/**/*.ts",
+    "pages/functions/**/*.ts",
+    "pages/functions/.well-known/**/*.ts"
+  ]
+}

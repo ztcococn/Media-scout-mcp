@@ -1,0 +1,45 @@
+services:
+  media-scout-mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ${DOCKER_IMAGE:-media-scout-mcp:latest}
+    container_name: media-scout-mcp
+    ports:
+      - "${MCP_PORT:-8000}:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8000"
+      DB_PATH: /app/data/media-scout.sqlite
+      ADMIN_USER: ${ADMIN_USER:-}
+      ADMIN_PASS: ${ADMIN_PASS:-}
+      APP_SECRET: ${APP_SECRET:-}
+      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:-}
+      OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:-}
+      OAUTH_CLIENT_SECRET: ${OAUTH_CLIENT_SECRET:-}
+      OAUTH_REDIRECT_ALLOWLIST: ${OAUTH_REDIRECT_ALLOWLIST:-}
+      PUBLIC_MCP_URL: ${PUBLIC_MCP_URL:-}
+      ADMIN_ORIGIN: ${ADMIN_ORIGIN:-}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+      PEXELS_API_KEY: ${PEXELS_API_KEY:-}
+      PIXABAY_API_KEY: ${PIXABAY_API_KEY:-}
+      UNSPLASH_ACCESS_KEY: ${UNSPLASH_ACCESS_KEY:-}
+      OPENVERSE_API_KEY: ${OPENVERSE_API_KEY:-}
+      COVERR_API_KEY: ${COVERR_API_KEY:-}
+      ENABLE_OPENVERSE: ${ENABLE_OPENVERSE:-}
+      ENABLE_WIKIMEDIA: ${ENABLE_WIKIMEDIA:-}
+      ENABLE_CN_SEARCH: ${ENABLE_CN_SEARCH:-}
+      ENABLE_MIXKIT: ${ENABLE_MIXKIT:-}
+      ENABLE_NASA: ${ENABLE_NASA:-}
+      ENABLE_ARCHIVE: ${ENABLE_ARCHIVE:-}
+      ENABLE_ICONIFY: ${ENABLE_ICONIFY:-}
+      ENABLE_CLEVELAND: ${ENABLE_CLEVELAND:-}
+      HTTP_TIMEOUT_MS: ${HTTP_TIMEOUT_MS:-15000}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      USER_AGENT: ${USER_AGENT:-}
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped

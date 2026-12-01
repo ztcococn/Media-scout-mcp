@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>media-scout-mcp 控制台</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <div>
+          <h1>media-scout-mcp 控制台</h1>
+          <p class="subtitle">Cloudflare Workers + Pages + D1 / Docker 多源素材检索 MCP 服务</p>
+        </div>
+        <div id="service-meta" class="service-meta" aria-live="polite">连接中…</div>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="card" aria-labelledby="auth-heading">
+        <div class="section-head">
+          <h2 id="auth-heading">后台登录与身份验证</h2>
+          <button id="logout-btn" type="button" class="btn btn-ghost btn-sm" hidden>退出登录</button>
+        </div>
+        <p id="auth-mode-hint" class="hint">正在检测后台鉴权模式…</p>
+
+        <form id="password-login-form" class="login-grid" hidden>
+          <div class="field">
+            <label for="login-username">管理员账号</label>
+            <input id="login-username" type="text" autocomplete="username" placeholder="ADMIN_USER" required />
+          </div>
+          <div class="field">
+            <label for="login-password">管理员密码</label>
+            <input id="login-password" type="password" autocomplete="current-password" placeholder="ADMIN_PASS" required />
+          </div>
+          <div class="auth-actions">
+            <button id="login-submit-btn" type="submit" class="btn btn-primary">账号密码登录</button>
+          </div>
+        </form>
+
+        <div id="token-auth-box" class="auth-row">
+          <div class="field grow">
+            <label for="token-input">Bearer 管理令牌（未配置账号密码或使用 API Token 时填写）</label>
+            <input
+              id="token-input"
+              type="password"
+              autocomplete="off"
+              placeholder="输入 Bearer Token（账号登录或本机开放访问时可留空）"
+            />
+          </div>
+          <div class="auth-actions">
+            <button id="refresh-btn" type="button" class="btn btn-secondary">验证并刷新</button>
+            <button id="clear-token-btn" type="button" class="btn btn-ghost">清除本地 Token</button>
+          </div>
+        </div>
+
+        <p id="status-banner" class="banner" role="status" aria-live="polite"></p>
+      </section>
+
+      <div id="main-panels" hidden>
+        <section class="card" aria-labelledby="mcp-connect-heading">
+          <h2 id="mcp-connect-heading">MCP 接入与一键配置</h2>
+          <p class="hint">
+            使用 Streamable HTTP 协议接入，支持 Bearer Token 请求头与 OAuth 2.0 两种鉴权并存：IDE/CLI 客户端可用 Bearer Token；Gemini 等 Web 连接器可填写 MCP 网址 + 下方 OAuth 客户端 ID 与密钥。
+          </p>
+
+          <form id="mcp-auth-form" class="mcp-auth-stack">
+            <div class="field">
+              <label for="mcp-endpoint-input">MCP 服务地址（Streamable HTTP 端点）</label>
+              <div class="inline-actions">
+                <input id="mcp-endpoint-input" type="text" placeholder="https://your-worker.workers.dev/mcp" />
+                <button id="copy-endpoint-btn" type="button" class="btn btn-secondary btn-sm">复制</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="mcp-token-field">MCP 访问令牌（Bearer Token，留空且未启用 OAuth 则开放访问）</label>
+              <div class="inline-actions">
+                <input id="mcp-token-field" type="text" autocomplete="off" placeholder="留空表示不启用静态 Bearer Token" />
+                <button id="gen-mcp-token-btn" type="button" class="btn btn-secondary btn-sm">随机生成</button>
+                <button id="copy-mcp-token-btn" type="button" class="btn btn-secondary btn-sm">复制</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="oauth-client-id-field">OAuth 2.0 客户端 ID（用于 Gemini 等自定义连接器）</label>
+              <div class="inline-actions">
+                <input id="oauth-client-id-field" type="text" autocomplete="off" placeholder="ms_..." />
+                <button id="gen-oauth-id-btn" type="button" class="btn btn-secondary btn-sm">随机生成</button>
+                <button id="copy-oauth-id-btn" type="button" class="btn btn-secondary btn-sm">复制</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="oauth-client-secret-field">OAuth 2.0 客户端密钥（Client Secret）</label>
+              <div class="inline-actions">
+                <input id="oauth-client-secret-field" type="text" autocomplete="off" placeholder="40 位随机密钥" />
+                <button id="gen-oauth-secret-btn" type="button" class="btn btn-secondary btn-sm">随机生成</button>
+                <button id="copy-oauth-secret-btn" type="button" class="btn btn-secondary btn-sm">复制</button>
+              </div>
+            </div>
+
+            <div class="form-footer">
+              <button id="save-auth-btn" type="submit" class="btn btn-primary">保存 MCP 鉴权设置</button>
+              <button id="clear-oauth-btn" type="button" class="btn btn-ghost">关闭并清空 OAuth</button>
+              <span id="auth-save-msg" class="banner" role="status" aria-live="polite"></span>
+            </div>
+          </form>
+
+          <div class="agent-json-box">
+            <div class="section-head">
+              <label for="agent-json-pre">Agent 客户端 JSON 配置（支持 Antigravity / Cursor / Claude 等，修改上方令牌实时同步）</label>
+              <button id="copy-agent-json-btn" type="button" class="btn btn-primary btn-sm">一键复制 Agent JSON</button>
+            </div>
+            <pre id="agent-json-pre" class="code-block" tabindex="0"></pre>
+          </div>
+        </section>
+
+        <section class="card" aria-labelledby="toggles-heading">
+          <div class="section-head">
+            <h2 id="toggles-heading">分类插件独立开关（图片 · 视频 · 音频）</h2>
+            <span class="hint">每个分类下的插件可单独启用或停用；标注「Env 托管」项由环境变量锁定</span>
+          </div>
+          <form id="plugin-toggles-form">
+            <div class="toggle-columns">
+              <div class="toggle-group">
+                <h3>图片插件 (Images)</h3>
+                <div id="toggles-images" class="toggle-list"></div>
+              </div>
+              <div class="toggle-group">
+                <h3>视频插件 (Videos)</h3>
+                <div id="toggles-videos" class="toggle-list"></div>
+              </div>
+              <div class="toggle-group">
+                <h3>音频插件 (Audio)</h3>
+                <div id="toggles-audio" class="toggle-list"></div>
+              </div>
+            </div>
+            <div class="form-footer">
+              <button id="save-toggles-btn" type="submit" class="btn btn-primary">保存插件开关</button>
+              <span id="toggles-save-msg" class="banner" role="status" aria-live="polite"></span>
+            </div>
+          </form>
+        </section>
+
+        <section class="card" aria-labelledby="sources-heading">
+          <div class="section-head">
+            <h2 id="sources-heading">数据源状态与连通性测试</h2>
+            <span class="hint">单源探测有 30 秒冷却保护，避免误耗免费配额</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">数据源</th>
+                  <th scope="col">状态</th>
+                  <th scope="col">Key / 说明</th>
+                  <th scope="col">连通性测试</th>
+                </tr>
+              </thead>
+              <tbody id="sources-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card" aria-labelledby="keys-heading">
+          <h2 id="keys-heading">素材源 API Keys 配置（写入 D1 / SQLite）</h2>
+          <p class="hint">
+            留空的输入框保持原有数据库配置不变；若绑定了同名环境变量或 Secret，环境变量优先级高于数据库。
+          </p>
+          <form id="config-form">
+            <div class="form-grid">
+              <div class="field">
+                <label for="pexels_api_key">Pexels（PEXELS_API_KEY）</label>
+                <div class="input-with-clear">
+                  <input id="pexels_api_key" name="pexels_api_key" type="password" autocomplete="off" placeholder="输入新 Key（留空不改）" />
+                  <button type="button" class="btn btn-ghost btn-sm clear-key-btn" data-key="pexels_api_key">清空</button>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="pixabay_api_key">Pixabay（PIXABAY_API_KEY）</label>
+                <div class="input-with-clear">
+                  <input id="pixabay_api_key" name="pixabay_api_key" type="password" autocomplete="off" placeholder="输入新 Key（留空不改）" />
+                  <button type="button" class="btn btn-ghost btn-sm clear-key-btn" data-key="pixabay_api_key">清空</button>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="unsplash_access_key">Unsplash（UNSPLASH_ACCESS_KEY）</label>
+                <div class="input-with-clear">
+                  <input id="unsplash_access_key" name="unsplash_access_key" type="password" autocomplete="off" placeholder="输入新 Key（留空不改）" />
+                  <button type="button" class="btn btn-ghost btn-sm clear-key-btn" data-key="unsplash_access_key">清空</button>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="openverse_api_key">Openverse（OPENVERSE_API_KEY）</label>
+                <div class="input-with-clear">
+                  <input id="openverse_api_key" name="openverse_api_key" type="password" autocomplete="off" placeholder="输入新 Key（留空不改）" />
+                  <button type="button" class="btn btn-ghost btn-sm clear-key-btn" data-key="openverse_api_key">清空</button>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="coverr_api_key">Coverr（COVERR_API_KEY）</label>
+                <div class="input-with-clear">
+                  <input id="coverr_api_key" name="coverr_api_key" type="password" autocomplete="off" placeholder="输入新 Key（留空不改）" />
+                  <button type="button" class="btn btn-ghost btn-sm clear-key-btn" data-key="coverr_api_key">清空</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-footer">
+              <button id="save-btn" type="submit" class="btn btn-primary">保存 API Keys</button>
+              <span id="save-msg" class="banner" role="status" aria-live="polite"></span>
+            </div>
+          </form>
+        </section>
+
+        <section class="card" aria-labelledby="security-heading">
+          <div class="section-head">
+            <h2 id="security-heading">IP 黑名单、防爆破与反爬虫策略</h2>
+            <span id="client-ip-hint" class="hint">当前来访 IP：检测中</span>
+          </div>
+
+          <form id="security-policy-form" class="security-policy-stack">
+            <div class="checkbox-row">
+              <input id="security_block_crawlers" type="checkbox" />
+              <label for="security_block_crawlers">拦截已知漏洞扫描器 / 恶意爬虫 UA 与敏感探测路径（/.env, /wp-login.php 等）</label>
+            </div>
+
+            <div class="security-inline-grid">
+              <div class="checkbox-row">
+                <input id="security_rate_limit_enabled" type="checkbox" />
+                <label for="security_rate_limit_enabled">启用单 IP 频率限制</label>
+              </div>
+              <div class="field compact-field">
+                <label for="security_rate_limit_rpm">每分钟请求上限（RPM）</label>
+                <input id="security_rate_limit_rpm" type="number" min="10" max="6000" value="120" />
+              </div>
+            </div>
+
+            <div class="security-inline-grid">
+              <div class="checkbox-row">
+                <input id="security_bruteforce_enabled" type="checkbox" />
+                <label for="security_bruteforce_enabled">启用防爆破自动拉黑（认证连续失败触发临时封禁）</label>
+              </div>
+              <div class="field compact-field">
+                <label for="security_bruteforce_max_failures">10 分钟内失败次数阈值</label>
+                <input id="security_bruteforce_max_failures" type="number" min="2" max="50" value="5" />
+              </div>
+              <div class="field compact-field">
+                <label for="security_bruteforce_ban_sec">自动封禁时长（秒）</label>
+                <input id="security_bruteforce_ban_sec" type="number" min="60" max="604800" value="1800" />
+              </div>
+            </div>
+
+            <div class="form-footer">
+              <button id="save-security-btn" type="submit" class="btn btn-primary">保存防护策略</button>
+              <span id="security-save-msg" class="banner" role="status" aria-live="polite"></span>
+            </div>
+          </form>
+
+          <hr class="section-divider" />
+
+          <form id="blacklist-add-form" class="blacklist-add-grid">
+            <div class="field">
+              <label for="blacklist-ip-input">封禁 IP 或 IPv4 CIDR</label>
+              <input id="blacklist-ip-input" type="text" placeholder="例如 203.0.113.5 或 198.51.100.0/24" required />
+            </div>
+            <div class="field">
+              <label for="blacklist-reason-input">封禁原因</label>
+              <input id="blacklist-reason-input" type="text" placeholder="例如 恶意扫描 / 滥用请求" />
+            </div>
+            <div class="field">
+              <label for="blacklist-ttl-select">时长</label>
+              <select id="blacklist-ttl-select">
+                <option value="0">永久封禁</option>
+                <option value="1800">30 分钟</option>
+                <option value="86400">24 小时</option>
+                <option value="604800">7 天</option>
+              </select>
+            </div>
+            <div class="auth-actions">
+              <button id="add-blacklist-btn" type="submit" class="btn btn-secondary">加入黑名单</button>
+            </div>
+          </form>
+          <p id="blacklist-msg" class="banner" role="status" aria-live="polite"></p>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">IP / 网段</th>
+                  <th scope="col">来源</th>
+                  <th scope="col">原因</th>
+                  <th scope="col">有效期</th>
+                  <th scope="col">操作</th>
+                </tr>
+              </thead>
+              <tbody id="blacklist-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card" aria-labelledby="account-heading">
+          <h2 id="account-heading">后台管理员账号管理</h2>
+          <p id="account-hint" class="hint">
+            未在环境变量配置 <code>ADMIN_USER</code> / <code>ADMIN_PASS</code> 时，可在此设置或修改数据库保存的后台登录账号密码（密码使用 PBKDF2-SHA256 哈希存储）。
+          </p>
+          <form id="account-form" class="form-grid">
+            <div id="current-pass-wrap" class="field" hidden>
+              <label for="account-current-password">当前密码</label>
+              <input id="account-current-password" type="password" autocomplete="current-password" placeholder="修改已有账号时必填当前密码" />
+            </div>
+            <div class="field">
+              <label for="account-username">新管理员用户名</label>
+              <input id="account-username" type="text" autocomplete="username" placeholder="2-64 位非空白字符" required />
+            </div>
+            <div class="field">
+              <label for="account-password">新管理员密码（至少 8 位）</label>
+              <input id="account-password" type="password" autocomplete="new-password" placeholder="至少 8 位字符" required />
+            </div>
+            <div class="form-footer full-span">
+              <button id="save-account-btn" type="submit" class="btn btn-primary">保存管理员账号密码</button>
+              <span id="account-msg" class="banner" role="status" aria-live="polite"></span>
+            </div>
+          </form>
+        </section>
+      </div>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

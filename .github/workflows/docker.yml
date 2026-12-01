@@ -1,0 +1,221 @@
+name: Build and Deploy Docker Image
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  verify:
+    name: Lint, Typecheck & Bundle Docker Server
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Build Docker Node/Pages bundle
+        run: npm run build:docker
+
+  docker:
+    name: Build, Smoke-Test & Push Image
+    needs: verify
+    runs-on: ubuntu-latest
+    outputs:
+      image_ref: ${{ steps.meta.outputs.tags }}
+      primary_image: ${{ steps.targets.outputs.primary_image }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build single-arch image for container smoke test
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: media-scout-mcp:ci-smoke
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke-test Docker container endpoints
+        run: |
+          DATA_DIR="$(mktemp -d)"
+          chmod 0777 "${DATA_DIR}"
+          trap 'docker rm -f media-scout-smoke >/dev/null 2>&1 || true; rm -rf "${DATA_DIR}"' EXIT
+          docker run -d --name media-scout-smoke \
+            -p 18000:8000 \
+            -e MCP_AUTH_TOKEN=ci-smoke-token \
+            -v "${DATA_DIR}:/app/data" \
+            media-scout-mcp:ci-smoke
+
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:18000/health >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+
+          curl -fsS http://127.0.0.1:18000/health | grep -q '"status":"ok"'
+          curl -fsS http://127.0.0.1:18000/admin | grep -qi "media-scout"
+          curl -fsS -X POST http://127.0.0.1:18000/mcp \
+            -H "Content-Type: application/json" \
+            -H "Accept: application/json, text/event-stream" \
+            -H "Authorization: Bearer ci-smoke-token" \
+            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q "search_images"
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub (optional)
+        if: github.event_name != 'pull_request' && secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != ''
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Compute normalized image tags
+        id: targets
+        if: github.event_name != 'pull_request'
+        env:
+          BASE_TAGS: ${{ steps.meta.outputs.tags }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_REPO: ${{ secrets.DOCKERHUB_REPO }}
+        run: |
+          LOWER_REPO="$(printf '%s' "${IMAGE_NAME}" | tr '[:upper:]' '[:lower:]')"
+          echo "primary_image=${REGISTRY}/${LOWER_REPO}:latest" >> "${GITHUB_OUTPUT}"
+          TAGS="${BASE_TAGS}"
+          if [ -n "${DOCKERHUB_USERNAME}" ]; then
+            REPO="${DOCKERHUB_REPO:-media-scout-mcp}"
+            LOWER_USER="$(printf '%s' "${DOCKERHUB_USERNAME}" | tr '[:upper:]' '[:lower:]')"
+            HUB_PREFIX="docker.io/${LOWER_USER}/${REPO}"
+            EXTRA="$(printf '%s\n' "${BASE_TAGS}" | sed "s#^${REGISTRY}/${LOWER_REPO}#${HUB_PREFIX}#")"
+            TAGS="${TAGS}"$'\n'"${EXTRA}"
+          fi
+          {
+            echo "tags<<EOF"
+            printf '%s\n' "${TAGS}"
+            echo "EOF"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Build and push multi-arch Docker image
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.targets.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy via SSH Docker Compose (optional)
+    needs: docker
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+      DOCKER_IMAGE: ${{ needs.docker.outputs.primary_image }}
+      GHCR_ACTOR: ${{ github.actor }}
+      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check optional SSH deploy secrets
+        id: check
+        run: |
+          if [ -z "${DEPLOY_HOST}" ] || [ -z "${DEPLOY_USER}" ] || [ -z "${DEPLOY_SSH_KEY}" ]; then
+            echo "enabled=false" >> "${GITHUB_OUTPUT}"
+            echo "DEPLOY_HOST / DEPLOY_USER / DEPLOY_SSH_KEY not set; image pushed to registry, skipping SSH deploy."
+          else
+            echo "enabled=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Checkout repository
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+
+      - name: Sync compose and restart container on remote host
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "${DEPLOY_SSH_KEY}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+          SSH_PORT="${DEPLOY_PORT:-22}"
+          TARGET_DIR="${DEPLOY_PATH:-/opt/media-scout-mcp}"
+
+          ssh -i ~/.ssh/deploy_key -p "${SSH_PORT}" -o StrictHostKeyChecking=accept-new \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" "mkdir -p '${TARGET_DIR}/data' && touch '${TARGET_DIR}/.env'"
+
+          scp -i ~/.ssh/deploy_key -P "${SSH_PORT}" -o StrictHostKeyChecking=accept-new \
+            docker-compose.yml "${DEPLOY_USER}@${DEPLOY_HOST}:${TARGET_DIR}/docker-compose.yml"
+
+          printf '%s' "${GHCR_TOKEN}" | ssh -i ~/.ssh/deploy_key -p "${SSH_PORT}" -o StrictHostKeyChecking=accept-new \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" "docker login ghcr.io -u '${GHCR_ACTOR}' --password-stdin >/dev/null"
+
+          ssh -i ~/.ssh/deploy_key -p "${SSH_PORT}" -o StrictHostKeyChecking=accept-new \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            "cd '${TARGET_DIR}' && DOCKER_IMAGE='${DOCKER_IMAGE}' docker compose pull && DOCKER_IMAGE='${DOCKER_IMAGE}' docker compose up -d && docker image prune -f >/dev/null"
