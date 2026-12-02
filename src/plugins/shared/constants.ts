@@ -36,9 +36,9 @@ export function shutterstockHeaders(apiToken: string): Record<string, string> {
   return { Authorization: `Bearer ${apiToken}`, Accept: "application/json" };
 }
 
-export const TENOR_API_ROOT = "https://tenor.googleapis.com/v2";
-export const TENOR_LICENSE_LABEL =
-  "Tenor GIF API — free API key; check platform terms before commercial redistribution";
+export const KLIPY_API_ROOT = "https://api.klipy.com/api/v1";
+export const KLIPY_LICENSE_LABEL =
+  "KLIPY GIF API — free API key; check platform attribution & terms before commercial redistribution";
 
 export const EPIDEMIC_SOUND_API_ROOT = "https://api.epidemicsound.com/v0";
 export const EPIDEMIC_SOUND_LICENSE_LABEL =

@@ -4,14 +4,16 @@ import { clevelandImagePlugin } from "./cleveland.js";
 import { cnWebImagePlugin } from "./cn_web.js";
 import { freepikImagePlugin } from "./freepik.js";
 import { iconifyImagePlugin } from "./iconify.js";
+import { inaturalistImagePlugin } from "./inaturalist.js";
+import { klipyImagePlugin } from "./klipy.js";
 import { metImagePlugin } from "./met.js";
 import { nasaImagePlugin } from "./nasa.js";
 import { openverseImagePlugin } from "./openverse.js";
 import { pexelsImagePlugin } from "./pexels.js";
 import { pixabayImagePlugin } from "./pixabay.js";
 import { shutterstockImagePlugin } from "./shutterstock.js";
-import { tenorImagePlugin } from "./tenor.js";
 import { unsplashImagePlugin } from "./unsplash.js";
+import { vamImagePlugin } from "./vam.js";
 import { wikimediaImagePlugin } from "./wikimedia.js";
 
 /**
@@ -24,7 +26,7 @@ export const IMAGE_PLUGINS: readonly ImagePlugin[] = [
   pixabayImagePlugin,
   unsplashImagePlugin,
   openverseImagePlugin,
-  tenorImagePlugin,
+  klipyImagePlugin,
   freepikImagePlugin,
   shutterstockImagePlugin,
   wikimediaImagePlugin,
@@ -33,5 +35,7 @@ export const IMAGE_PLUGINS: readonly ImagePlugin[] = [
   iconifyImagePlugin,
   clevelandImagePlugin,
   metImagePlugin,
-  articImagePlugin
+  articImagePlugin,
+  vamImagePlugin,
+  inaturalistImagePlugin
 ];
