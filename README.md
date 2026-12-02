@@ -1,18 +1,18 @@
 # media-scout-mcp
 
-为 **AI 自动剪辑 / 内容创作 Agent** 打造的多源免费素材检索 MCP 服务器，原生 TypeScript 实现，支持 **Cloudflare Workers + Pages + D1** 边缘部署与 **Docker** 本地/私有部署。
+为 **AI 自动剪辑、视觉设计与内容创作 Agent** 打造的多源免费素材检索 MCP 服务器，原生 TypeScript 实现，支持 **Cloudflare Workers（单 Worker 托管静态控制台 + D1）** 边缘部署与 **Docker** 本地/私有部署。
 
 一次工具调用并发聚合 **22 个云端素材源**：Pexels / Pixabay / Unsplash / Openverse / Coverr / Freesound / Jamendo / KLIPY（免费 API Key 或 Client ID）+ Freepik / Shutterstock / Epidemic Sound（可选付费商业 API）+ Wikimedia Commons（图+视频+音频）/ NASA / Internet Archive / Mixkit / Cleveland / The Met / Art Institute of Chicago / 英国 V&A 博物馆（艺术与设计）/ iNaturalist（全球 CC0/CC-BY 生态摄影）/ Iconify / 中文搜索引擎四引擎（免 Key），返回统一归一化 JSON Schema；本地剪辑 Agent 拿到直链后自行下载或接入 FFmpeg 流水线。
 
 ## 架构概览
 
-- **Worker（`src/` + `wrangler.jsonc`）**：
-  - `POST /mcp`：基于 `@modelcontextprotocol/sdk` (`WebStandardStreamableHTTPServerTransport` + `@cfworker/json-schema`) 的无状态 Streamable HTTP MCP 端点，仅暴露 **3 个搜索工具**（`search_images` / `search_videos` / `search_audio`）。
+- **单 Worker 统一服务（`src/` + `pages/dist` + `wrangler.jsonc`）**：
+  - `POST /mcp`：基于 `@modelcontextprotocol/sdk` (`WebStandardStreamableHTTPServerTransport` + `@cfworker/json-schema`) 的无状态 Streamable HTTP MCP 端点，暴露 **3 个聚合搜索工具**（`search_images` / `search_videos` / `search_audio`），统一返回含 `commercial_ok` 与 `attribution_required` 标识的归一化 JSON。
+  - **智能分流**：支持 `image_type="icon"`（Iconify 150+ 开源图标集）、`image_type="gif"`（KLIPY 动图）；中文搜图自动路由国内搜索引擎并过滤纯英文档案库。
   - **双模式鉴权并存**：支持 `Authorization: Bearer <token>` 请求头直连（IDE/CLI），以及标准 **OAuth 2.0**（`authorization_code` + PKCE、`client_credentials`、`refresh_token` 及 RFC 9728 / RFC 8414 `/.well-known/*` 自动发现，适配 Gemini 等 Web 自定义连接器）。
   - `GET /health`：开放探活接口。
-  - `/admin/api/*`：状态查看（掩码显示素材源 Key）、配置持久化、随机生成 MCP/OAuth 密钥、单源连通性测试（30 秒冷却保护）。
-- **D1 / SQLite（统一建表脚本 `migrations/0001_init.sql`）**：存储通过管理后台写入的 API Keys、MCP/OAuth 凭据、OAuth 授权码/令牌哈希及单源探活冷却记录。
-- **Pages / Docker 内置控制台（`pages/`）**：静态控制台页面（含「MCP 接入与一键配置」、随机生成密钥、实时同步 Agent JSON）+ Pages Functions（通过 Service Binding `API_WORKER` 与 Worker 同域通信）。
+  - `/admin/api/*` & `ASSETS`：同域托管双语管理控制台（`pages/`），支持卡片右上角**「启用」总开关**、**一键全量并行测速**（`/admin/api/test-all`，失败自动关闭总开关）、定时 Cron 自动巡检、Key 掩码管理与安全防护。
+- **D1 / SQLite（统一建表脚本 `migrations/0001_init.sql`）**：存储通过管理后台写入的 API Keys、卡片总开关、MCP/OAuth 凭据、OAuth 授权码/令牌哈希及自动测试状态。
 
 ## 插件目录结构与扩展方式
 
@@ -47,10 +47,10 @@ src/plugins/
 | `shutterstock` | `SHUTTERSTOCK_API_TOKEN`（付费 API） | 图+视频+音频 | Shutterstock 商业授权（付费 API，控制台标注「付费 API」） |
 | `wikimedia` | 免 Key（默认开） | 图+视频+音频 | CC 协议 / Public Domain（含 OGG/MP3 音频） |
 | `nasa` | 免 Key（默认开） | 图+视频 | Public Domain (NASA) |
-| `cleveland` | 免 Key（默认开） | 图 | Cleveland Museum of Art（CC0 公版艺术高清图） |
-| `met` | 免 Key（默认开） | 图 | The Metropolitan Museum of Art（大都会艺术博物馆 CC0） |
-| `artic` | 免 Key（默认开） | 图 | Art Institute of Chicago（芝加哥艺术博物馆 CC0 / IIIF） |
-| `vam` | 免 Key（默认开） | 图 | Victoria and Albert Museum（英国 V&A 设计/海报/时尚馆藏 IIIF） |
+| `cleveland` | 免 Key（默认关，按需开启） | 图 | Cleveland Museum of Art（CC0 公版艺术高清图） |
+| `met` | 免 Key（默认关，按需开启） | 图 | The Metropolitan Museum of Art（大都会艺术博物馆 CC0） |
+| `artic` | 免 Key（默认关，按需开启） | 图 | Art Institute of Chicago（芝加哥艺术博物馆 CC0 / IIIF） |
+| `vam` | 免 Key（默认关，按需开启） | 图 | Victoria and Albert Museum（英国 V&A 设计/海报/时尚馆藏 IIIF） |
 | `inaturalist` | 免 Key（默认开） | 图 | iNaturalist 全球野生动植物实拍（仅返回 CC0 / CC-BY） |
 | `archive` | 免 Key（默认开） | 视频 | Internet Archive Prelinger Public Domain |
 | `mixkit` | 免 Key（默认开） | 视频+音频 | Mixkit License（可商用，免署名） |
@@ -63,7 +63,7 @@ src/plugins/
 
 ### 方式一：GitHub Actions 自动编译部署到 Cloudflare（推荐）
 
-仓库已内置 [.github/workflows/deploy.yml](.github/workflows/deploy.yml)，推送到 `main` / `master` 或手动触发 `workflow_dispatch` 时自动完成质检、D1 迁移、Worker 部署、Secret 同步与 Pages 部署。
+仓库已内置 [.github/workflows/deploy.yml](.github/workflows/deploy.yml)，推送到 `main` / `master` 或手动触发 `workflow_dispatch` 时自动完成质检、前端编译、D1 迁移、单 Worker 部署与 Secret 同步。
 
 在 GitHub 仓库 **Settings → Secrets and variables → Actions → Repository secrets** 仅需添加以下 2 个必填凭据（其余所有配置均在部署后登录后台网页写入 D1，无需配一堆环境变量）：
 
@@ -86,10 +86,9 @@ npm run lint && npm run typecheck && npm run build
 npx wrangler d1 create media-scout-db
 npm run db:migrate:remote
 
-# 3. 写入密钥并部署 Worker 与 Pages
+# 3. 写入密钥并部署单 Worker（含静态管理控制台）
 npx wrangler secret put MCP_AUTH_TOKEN
 npm run deploy:worker
-npm run deploy:pages
 ```
 
 ### 方式三：Docker 本地编译与部署（单容器含管理控制台 + SQLite）
@@ -166,7 +165,7 @@ docker compose up -d --build
 | `SHUTTERSTOCK_API_TOKEN` | 空 | 通用 | Shutterstock 付费 API Token（推荐在后台控制台配置，图+视频+音频） |
 | `KLIPY_API_KEY` | 空 | 通用 | KLIPY GIF 检索 API Key（免费，推荐在后台控制台配置，图片/GIF） |
 | `EPIDEMIC_SOUND_API_KEY` | 空 | 通用 | Epidemic Sound 付费 API Key（含免费测试层，音频 BGM+SFX） |
-| `ENABLE_WIKIMEDIA` / `ENABLE_CN_SEARCH` / `ENABLE_MIXKIT` / `ENABLE_NASA` / `ENABLE_ARCHIVE` / `ENABLE_ICONIFY` / `ENABLE_CLEVELAND` / `ENABLE_MET` / `ENABLE_ARTIC` / `ENABLE_VAM` / `ENABLE_INATURALIST` | 默认开 | 通用 | 全局总开关（设 `0` 强制关闭对应数据源；留空可直接在后台按「图片/视频/音频」分类逐个切换） |
+| `ENABLE_WIKIMEDIA` / `ENABLE_CN_SEARCH` / `ENABLE_MIXKIT` / `ENABLE_NASA` / `ENABLE_ARCHIVE` / `ENABLE_ICONIFY` / `ENABLE_INATURALIST`（默认开）；`ENABLE_CLEVELAND` / `ENABLE_MET` / `ENABLE_ARTIC` / `ENABLE_VAM`（默认关） | 见左侧 | 通用 | 全局开关（设 `0`/`1` 强制锁定对应数据源；留空可直接在后台通过卡片总开关或分类子开关切换） |
 | `ENABLE_IMAGES_<ID>` / `ENABLE_VIDEOS_<ID>` / `ENABLE_AUDIO_<ID>` | 留空 | 通用 | 分分类插件级强制开关（例如 `ENABLE_IMAGES_PEXELS=0`，非空时锁定对应分类开关） |
 | `HTTP_TIMEOUT_MS` | `15000` | 通用 | 单次上游 HTTP 请求超时（毫秒） |
 | `USER_AGENT` | 内置标识 | 通用 | 自定义请求头 UA（Wikimedia 建议生产环境附联系方式） |

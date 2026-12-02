@@ -72,13 +72,12 @@ async function withEdgeCache(
 }
 
 const INSTRUCTIONS =
-  "media-scout-mcp: aggregated image / video B-roll / music & sfx search " +
-  "for AI video editing agents. search_images, search_videos and search_audio " +
-  "fan out to every enabled plugin concurrently and return one normalized " +
-  "JSON schema each (including commercial_ok and attribution_required flags). " +
-  "Use English keywords for overseas sources and Chinese keywords mainly with cn_web. " +
-  "Preview via thumbnail_url / preview_images first, then fetch the direct asset URL " +
-  "from your client/editing environment. cn_web results carry commercial_ok=false — verify copyright before publishing.";
+  "media-scout-mcp: concurrent multi-source media search (images, icons, GIFs, video B-roll, BGM & SFX) " +
+  "for AI video editing, design, and content creation agents. " +
+  "Query rules: (1) Translate non-English queries into concise English keywords for search_videos, search_audio, " +
+  "and image_type='icon'; use Chinese keywords only when searching Chinese/local entities via search_images. " +
+  "(2) Inspect thumbnail_url / preview_images and check commercial_ok & attribution_required before downloading or publishing. " +
+  "(3) If a strict filter (e.g. orientation='portrait' or multi-word query) returns 0 results, retry with broader keywords or orientation='any'.";
 
 function textResult(payload: unknown): { content: Array<{ type: "text"; text: string }> } {
   return {
@@ -99,14 +98,11 @@ export function createMcpServer(
   const activeImages = registry.enabledNames("images");
   const activeVideos = registry.enabledNames("videos");
   const activeAudio = registry.enabledNames("audio");
-  const liveInstructions =
-    `${INSTRUCTIONS} Active right now — images: [${activeImages.join(", ") || "none"}], ` +
-    `videos: [${activeVideos.join(", ") || "none"}], audio: [${activeAudio.join(", ") || "none"}].`;
 
   const server = new McpServer(
     { name: SERVICE_NAME, version: SERVICE_VERSION },
     {
-      instructions: liveInstructions,
+      instructions: INSTRUCTIONS,
       jsonSchemaValidator: new CfWorkerJsonSchemaValidator()
     }
   );
@@ -116,15 +112,16 @@ export function createMcpServer(
     {
       title: "Search Images",
       description:
-        "Search free images across ALL enabled sources in one call (concurrent, merged & deduplicated). " +
-        "Categories via image_type: photo, illustration, icon (Iconify SVG URLs with native recolor/resize params), gif (animated GIFs via klipy), any (all enabled except icons). " +
-        `Active sources in this deployment: ${activeImages.join(", ") || "none"}.`,
+        "Concurrently search images, SVG icons (image_type='icon'), and GIFs (image_type='gif') across enabled sources. " +
+        `Active sources: ${activeImages.join(", ") || "none"}.`,
       inputSchema: {
-        query: z.string().describe("Search keywords, Chinese or English."),
+        query: z
+          .string()
+          .describe("Search keywords. Use concise English for stock/icons/GIFs; Chinese is supported for local/Chinese entities."),
         orientation: z
           .enum(["landscape", "portrait", "square", "any"])
           .default("any")
-          .describe("Target aspect orientation; iconify icons are always square."),
+          .describe("Target aspect ratio (icons are always square)."),
         image_type: z
           .enum(["photo", "illustration", "icon", "gif", "any"])
           .default("any")
@@ -132,11 +129,11 @@ export function createMcpServer(
         sources: z
           .string()
           .default("auto")
-          .describe('"auto" = every enabled source, or comma-separated e.g. "pexels,pixabay", "cn_web", "wikimedia", "iconify".'),
+          .describe(`"auto" = all active sources (${activeImages.join(", ") || "none"}), or comma-separated IDs.`),
         limit: z
           .number()
           .default(10)
-          .describe("Total results to return (1-30), spread evenly across active sources.")
+          .describe("Total results to return (1-30), interleaved across active sources.")
       }
     },
     async (args) => {
@@ -174,26 +171,27 @@ export function createMcpServer(
     {
       title: "Search Videos",
       description:
-        "Search free stock video B-roll across ALL enabled sources in one call (concurrent, merged & deduplicated). " +
-        `Active sources in this deployment: ${activeVideos.join(", ") || "none"}. ` +
-        "ALWAYS inspect preview_images (keyframe stills) to judge content before downloading video_url.",
+        "Concurrently search stock video B-roll across enabled sources. Inspect preview_images before downloading video_url. " +
+        `Active sources: ${activeVideos.join(", ") || "none"}.`,
       inputSchema: {
-        query: z.string().describe("B-roll subject keywords, Chinese or English."),
+        query: z
+          .string()
+          .describe("Concise English B-roll keywords (translate non-English requests into English first)."),
         orientation: z
           .enum(["landscape", "portrait", "square", "any"])
           .default("any")
-          .describe("landscape | portrait | square | any. Note: mixkit/nasa carry no dimensions and are skipped when specific orientation is requested."),
+          .describe("landscape | portrait | square | any. Retry with 'any' if strict orientation returns 0 results."),
         min_duration: z.number().optional().describe("Shortest clip length in seconds."),
         max_duration: z.number().optional().describe("Longest clip length in seconds."),
         quality: z
           .enum(["hd", "fhd", "4k"])
           .default("fhd")
-          .describe("Preferred tier — hd (720p) | fhd (1080p) | 4k."),
+          .describe("Preferred tier: hd (720p) | fhd (1080p) | 4k."),
         limit: z.number().default(8).describe("Total clips to return (1-20)."),
         sources: z
           .string()
           .default("auto")
-          .describe('"auto" = every enabled video source, or comma-separated e.g. "nasa,archive", "mixkit", "pexels,pixabay".')
+          .describe(`"auto" = all active sources (${activeVideos.join(", ") || "none"}), or comma-separated IDs.`)
       }
     },
     async (args) => {
@@ -235,10 +233,12 @@ export function createMcpServer(
     {
       title: "Search Audio",
       description:
-        "Search free background music (BGM) and sound effects (SFX) across ALL enabled audio sources — concurrent & merged. " +
-        `Active sources in this deployment: ${activeAudio.join(", ") || "none"}.`,
+        "Concurrently search background music (BGM) and sound effects (SFX) across enabled audio sources. " +
+        `Active sources: ${activeAudio.join(", ") || "none"}.`,
       inputSchema: {
-        query: z.string().describe('Keywords, e.g. "upbeat corporate", "rain ambience", "whoosh transition".'),
+        query: z
+          .string()
+          .describe('Concise English keywords (translate non-English requests first), e.g. "electronic", "rain ambience", "whoosh".'),
         audio_type: z
           .enum(["music", "sfx", "any"])
           .default("any")
@@ -249,7 +249,7 @@ export function createMcpServer(
         sources: z
           .string()
           .default("auto")
-          .describe('"auto" = every enabled audio source, or comma-separated e.g. "openverse,mixkit", "wikimedia", "coverr".')
+          .describe(`"auto" = all active sources (${activeAudio.join(", ") || "none"}), or comma-separated IDs.`)
       }
     },
     async (args) => {
