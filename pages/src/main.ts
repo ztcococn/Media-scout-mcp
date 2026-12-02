@@ -412,7 +412,7 @@ const SOURCE_KEY_MAP: Record<string, SourceKeyMeta> = {
   jamendo: { configKey: "jamendo_client_id", envName: "JAMENDO_CLIENT_ID", label: "Jamendo Client ID" },
   freepik: { configKey: "freepik_api_key", envName: "FREEPIK_API_KEY", label: "Freepik API Key" },
   shutterstock: { configKey: "shutterstock_api_token", envName: "SHUTTERSTOCK_API_TOKEN", label: "Shutterstock API Token" },
-  tenor: { configKey: "tenor_api_key", envName: "TENOR_API_KEY", label: "Tenor API Key" },
+  klipy: { configKey: "klipy_api_key", envName: "KLIPY_API_KEY", label: "KLIPY API Key" },
   epidemicsound: { configKey: "epidemic_sound_api_key", envName: "EPIDEMIC_SOUND_API_KEY", label: "Epidemic Sound API Key" }
 };
 
@@ -497,10 +497,10 @@ const SOURCE_INFO_MAP: Record<string, SourceInfoMeta> = {
     zh: { title: "Shutterstock", desc: "全球大型商业正版图库、高清视频 B-roll 与配乐/音效综合媒体库。", license: "Shutterstock 商业授权 · 付费 API Token" },
     en: { title: "Shutterstock", desc: "Major commercial stock library covering photos, HD video B-roll, and audio tracks.", license: "Shutterstock commercial license · Paid API Token" }
   },
-  tenor: {
+  klipy: {
     paid: false,
-    zh: { title: "Tenor", desc: "Google 维护的 GIF 动图与表情包检索库，适合短视频弹幕与转场贴纸。", license: "Tenor API · 免费 API Key（1 RPS）" },
-    en: { title: "Tenor", desc: "GIF and reaction animation search library maintained by Google.", license: "Tenor API · Free API Key (1 RPS)" }
+    zh: { title: "KLIPY", desc: "免费 GIF 动图、贴纸与反应表情检索库（Tenor 替代方案），适合短视频弹幕与转场。", license: "KLIPY API · 免费 API Key" },
+    en: { title: "KLIPY", desc: "Free GIF, sticker, and reaction meme search library for creators.", license: "KLIPY API · Free API Key" }
   },
   met: {
     paid: false,
@@ -511,6 +511,16 @@ const SOURCE_INFO_MAP: Record<string, SourceInfoMeta> = {
     paid: false,
     zh: { title: "芝加哥艺术博物馆", desc: "13 万+ 件馆藏艺术品高清 IIIF 图像接口，内置公版过滤。", license: "CC0 公版免费可商用 · 免 Key" },
     en: { title: "Art Institute of Chicago", desc: "High-resolution IIIF artworks and public-domain masterpieces.", license: "CC0 Public Domain · Keyless" }
+  },
+  vam: {
+    paid: false,
+    zh: { title: "英国 V&A 博物馆", desc: "伦敦维多利亚与艾尔伯特博物馆开放图库，主打平面海报、设计、时尚与摄影馆藏。", license: "V&A Open Access · 免 Key（非商用与编辑参考）" },
+    en: { title: "Victoria & Albert Museum", desc: "London V&A Museum open collection of posters, design, fashion, and photography.", license: "V&A Open Access · Keyless (editorial / non-commercial)" }
+  },
+  inaturalist: {
+    paid: false,
+    zh: { title: "iNaturalist 生态摄影", desc: "全球社区生物多样性摄影库，支持过滤 CC0/CC-BY 野生动植物与自然微距高清图。", license: "CC0 / CC-BY 可商用 · 免 Key" },
+    en: { title: "iNaturalist", desc: "Global wildlife, plant, and nature photography filtered to CC0/CC-BY licenses.", license: "CC0 / CC-BY Commercial · Keyless" }
   },
   epidemicsound: {
     paid: true,
