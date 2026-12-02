@@ -22,7 +22,7 @@ export interface Env {
   JAMENDO_CLIENT_ID?: string | undefined;
   FREEPIK_API_KEY?: string | undefined;
   SHUTTERSTOCK_API_TOKEN?: string | undefined;
-  TENOR_API_KEY?: string | undefined;
+  KLIPY_API_KEY?: string | undefined;
   EPIDEMIC_SOUND_API_KEY?: string | undefined;
 
   ENABLE_OPENVERSE?: string | undefined;
@@ -35,6 +35,8 @@ export interface Env {
   ENABLE_CLEVELAND?: string | undefined;
   ENABLE_MET?: string | undefined;
   ENABLE_ARTIC?: string | undefined;
+  ENABLE_VAM?: string | undefined;
+  ENABLE_INATURALIST?: string | undefined;
 
   ENABLE_IMAGES_PEXELS?: string | undefined;
   ENABLE_IMAGES_PIXABAY?: string | undefined;
@@ -47,9 +49,11 @@ export interface Env {
   ENABLE_IMAGES_CLEVELAND?: string | undefined;
   ENABLE_IMAGES_FREEPIK?: string | undefined;
   ENABLE_IMAGES_SHUTTERSTOCK?: string | undefined;
-  ENABLE_IMAGES_TENOR?: string | undefined;
+  ENABLE_IMAGES_KLIPY?: string | undefined;
   ENABLE_IMAGES_MET?: string | undefined;
   ENABLE_IMAGES_ARTIC?: string | undefined;
+  ENABLE_IMAGES_VAM?: string | undefined;
+  ENABLE_IMAGES_INATURALIST?: string | undefined;
 
   ENABLE_VIDEOS_PEXELS?: string | undefined;
   ENABLE_VIDEOS_PIXABAY?: string | undefined;
