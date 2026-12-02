@@ -5,8 +5,6 @@
     "types": ["@cloudflare/workers-types"]
   },
   "include": [
-    "pages/src/**/*.ts",
-    "pages/functions/**/*.ts",
-    "pages/functions/.well-known/**/*.ts"
+    "pages/src/**/*.ts"
   ]
 }

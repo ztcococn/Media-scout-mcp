@@ -69,7 +69,7 @@ src/plugins/
 
 仓库已内置 [.github/workflows/deploy.yml](.github/workflows/deploy.yml)，推送到 `main` / `master` 或手动触发 `workflow_dispatch` 时自动完成质检、前端编译、D1 迁移、单 Worker 部署与 Secret 同步。
 
-在 GitHub 仓库 **Settings → Secrets and variables → Actions → Repository secrets** 仅需添加以下 2 个必填凭据（其余所有配置均在部署后登录后台网页写入 D1，无需配一堆环境变量）：
+在 GitHub 仓库 **Settings → Environments** 新建一个名为 **`cf`** 的环境分组，并在该分组下的 **Environment secrets** 中添加以下 2 个必填凭据（其余所有配置均在部署后登录后台网页写入 D1，无需配一堆环境变量）：
 
 | Secret 名称 | 必填 | 说明 |
 |---|---|---|

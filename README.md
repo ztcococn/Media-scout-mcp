@@ -69,7 +69,7 @@ src/plugins/
 
 The repository includes [.github/workflows/deploy.yml](.github/workflows/deploy.yml). Pushing to `main` / `master` or running `workflow_dispatch` automatically lints, builds, migrates D1, deploys the single Worker, and syncs Secrets.
 
-Add only 2 required secrets under **Settings → Secrets and variables → Actions → Repository secrets** (all other keys and toggles can be managed in `/admin` and persisted in D1):
+Create an environment named **`cf`** under **Settings → Environments → New environment**, then add the 2 required secrets under **Environment secrets** (all other keys and toggles can be managed in `/admin` and persisted in D1):
 
 | Secret Name | Required | Description |
 |---|---|---|
