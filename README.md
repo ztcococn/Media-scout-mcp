@@ -1,5 +1,9 @@
 # media-scout-mcp
 
+[中文文档](README.md) · [English](README.en.md)
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![MCP Streamable HTTP](https://img.shields.io/badge/MCP-Streamable%20HTTP-0ea5e9.svg)](https://modelcontextprotocol.io) [![Cloudflare Workers](https://img.shields.io/badge/Deploy-Cloudflare%20Workers-f38020.svg)](wrangler.jsonc)
+
 为 **AI 自动剪辑、视觉设计与内容创作 Agent** 打造的多源免费素材检索 MCP 服务器，原生 TypeScript 实现，支持 **Cloudflare Workers（单 Worker 托管静态控制台 + D1）** 边缘部署与 **Docker** 本地/私有部署。
 
 一次工具调用并发聚合 **22 个云端素材源**：Pexels / Pixabay / Unsplash / Openverse / Coverr / Freesound / Jamendo / KLIPY（免费 API Key 或 Client ID）+ Freepik / Shutterstock / Epidemic Sound（可选付费商业 API）+ Wikimedia Commons（图+视频+音频）/ NASA / Internet Archive / Mixkit / Cleveland / The Met / Art Institute of Chicago / 英国 V&A 博物馆（艺术与设计）/ iNaturalist（全球 CC0/CC-BY 生态摄影）/ Iconify / 中文搜索引擎四引擎（免 Key），返回统一归一化 JSON Schema；本地剪辑 Agent 拿到直链后自行下载或接入 FFmpeg 流水线。
@@ -194,3 +198,9 @@ docker compose up -d --build
 ```
 
 2. **OAuth 2.0（Gemini 等 Web 自定义连接器）**：直接填写 MCP 服务地址 `https://<your-endpoint>/mcp` 与后台生成/配置的 `OAuth 2.0 客户端 ID` 和 `Client Secret` 即可。
+
+## 合规与版权说明
+
+- **官方 API 源（20 个）**：Pexels、Pixabay、Unsplash、Openverse、Coverr、Freesound、Jamendo、KLIPY、Freepik、Shutterstock、Epidemic Sound、Wikimedia Commons、NASA、Internet Archive、Cleveland、The Met、Art Institute of Chicago、V&A、iNaturalist、Iconify 均通过官方公开 API 或授权 Key 访问。
+- **网页解析源（`cn_web` / `mixkit`）**：`cn_web` 通过解析中文搜索引擎公开结果返回图片（`commercial_ok=false`），`mixkit` 通过解析公开页面获取直链。若用于商业项目或追求严格 API 合规，可在后台使用卡片右上角**「启用」总开关**一键关闭对应数据源。
+- 所有返回结果均附带 `license`、`commercial_ok` 与 `attribution_required` 字段，正式发布前请按单条素材协议核实署名与商用授权。
