@@ -82,14 +82,14 @@ jobs:
             if (!dbId) {
               const listJson = execFileSync("npx", ["wrangler", "d1", "list", "--json"], { encoding: "utf8" });
               const dbs = JSON.parse(listJson);
-              const found = Array.isArray(dbs) ? dbs.find((d) => d && [invalid URL] === DB_NAME) : null;
+              const found = Array.isArray(dbs) ? dbs.find((d) => d && d["name"] === DB_NAME) : null;
               if (found && found.uuid) {
                 dbId = found.uuid;
               } else {
                 execFileSync("npx", ["wrangler", "d1", "create", DB_NAME], { stdio: "inherit" });
                 const createdJson = execFileSync("npx", ["wrangler", "d1", "list", "--json"], { encoding: "utf8" });
                 const createdList = JSON.parse(createdJson);
-                const created = Array.isArray(createdList) ? createdList.find((d) => d && [invalid URL] === DB_NAME) : null;
+                const created = Array.isArray(createdList) ? createdList.find((d) => d && d["name"] === DB_NAME) : null;
                 if (!created || !created.uuid) {
                   throw new Error("Failed to resolve D1 database UUID after creation");
                 }
