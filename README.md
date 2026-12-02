@@ -1,187 +1,180 @@
 # media-scout-mcp
 
-[中文文档](README.md) · [English](README.en.md)
+[English](README.md) · [简体中文](README.zh-CN.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![MCP Streamable HTTP](https://img.shields.io/badge/MCP-Streamable%20HTTP-0ea5e9.svg)](https://modelcontextprotocol.io) [![Cloudflare Workers](https://img.shields.io/badge/Deploy-Cloudflare%20Workers-f38020.svg)](wrangler.jsonc)
 
-为 **AI 自动剪辑、视觉设计与内容创作 Agent** 打造的多源免费素材检索 MCP 服务器，原生 TypeScript 实现，支持 **Cloudflare Workers（单 Worker 托管静态控制台 + D1）** 边缘部署与 **Docker** 本地/私有部署。
+A multi-source **free & commercial media search MCP server** built in native TypeScript for **AI video editing, design, and content creation agents**. Supports **Cloudflare Workers (single Worker hosting static Admin UI + D1)** and **Docker** self-hosting.
 
-一次工具调用并发聚合 **22 个云端素材源**：Pexels / Pixabay / Unsplash / Openverse / Coverr / Freesound / Jamendo / KLIPY（免费 API Key 或 Client ID）+ Freepik / Shutterstock / Epidemic Sound（可选付费商业 API）+ Wikimedia Commons（图+视频+音频）/ NASA / Internet Archive / Mixkit / Cleveland / The Met / Art Institute of Chicago / 英国 V&A 博物馆（艺术与设计）/ iNaturalist（全球 CC0/CC-BY 生态摄影）/ Iconify / 中文搜索引擎四引擎（免 Key），返回统一归一化 JSON Schema；本地剪辑 Agent 拿到直链后自行下载或接入 FFmpeg 流水线。
+One tool call concurrently aggregates **22 cloud media providers**: Pexels / Pixabay / Unsplash / Openverse / Coverr / Freesound / Jamendo / KLIPY (free API Key or Client ID) + Freepik / Shutterstock / Epidemic Sound (optional paid commercial APIs) + Wikimedia Commons (images + video + audio) / NASA / Internet Archive / Mixkit / Cleveland Museum of Art / The Met / Art Institute of Chicago / Victoria & Albert Museum / iNaturalist (CC0/CC-BY wildlife) / Iconify (150+ SVG icon sets) / Chinese 4-engine web image search (keyless), returning one normalized JSON schema with `commercial_ok` and `attribution_required` flags.
 
-## 架构概览
+## Architecture Overview
 
-- **单 Worker 统一服务（`src/` + `pages/dist` + `wrangler.jsonc`）**：
-  - `POST /mcp`：基于 `@modelcontextprotocol/sdk` (`WebStandardStreamableHTTPServerTransport` + `@cfworker/json-schema`) 的无状态 Streamable HTTP MCP 端点，暴露 **3 个聚合搜索工具**（`search_images` / `search_videos` / `search_audio`），统一返回含 `commercial_ok` 与 `attribution_required` 标识的归一化 JSON。
-  - **智能分流**：支持 `image_type="icon"`（Iconify 150+ 开源图标集）、`image_type="gif"`（KLIPY 动图）；中文搜图自动路由国内搜索引擎并过滤纯英文档案库。
-  - **双模式鉴权并存**：支持 `Authorization: Bearer <token>` 请求头直连（IDE/CLI），以及标准 **OAuth 2.0**（`authorization_code` + PKCE、`client_credentials`、`refresh_token` 及 RFC 9728 / RFC 8414 `/.well-known/*` 自动发现，适配 Gemini 等 Web 自定义连接器）。
-  - `GET /health`：开放探活接口。
-  - `/admin/api/*` & `ASSETS`：同域托管双语管理控制台（`pages/`），支持卡片右上角**「启用」总开关**、**一键全量并行测速**（`/admin/api/test-all`，失败自动关闭总开关）、定时 Cron 自动巡检、Key 掩码管理与安全防护。
-- **D1 / SQLite（统一建表脚本 `migrations/0001_init.sql`）**：存储通过管理后台写入的 API Keys、卡片总开关、MCP/OAuth 凭据、OAuth 授权码/令牌哈希及自动测试状态。
+- **Single Worker Service (`src/` + `pages/dist` + `wrangler.jsonc`)**:
+  - `POST /mcp`: Stateless Streamable HTTP MCP endpoint built with `@modelcontextprotocol/sdk` (`WebStandardStreamableHTTPServerTransport` + `@cfworker/json-schema`), exposing **3 aggregated search tools** (`search_images`, `search_videos`, `search_audio`).
+  - **Smart Routing**: Supports `image_type="icon"` (Iconify 150+ open-source icon sets) and `image_type="gif"` (KLIPY animated GIFs); Chinese image queries route to `cn_web` while skipping English-only museum/archive catalogs.
+  - **Dual Authentication**: Supports `Authorization: Bearer <token>` headers (IDE/CLI) alongside full **OAuth 2.0** (`authorization_code` + PKCE, `client_credentials`, `refresh_token`, and RFC 9728 / RFC 8414 `/.well-known/*` discovery for web connectors).
+  - `GET /health`: Public health check endpoint.
+  - `/admin/api/*` & `ASSETS`: Same-origin bilingual (EN/中文) Admin Console (`pages/`), featuring a per-card **Enable** master switch, parallel **Test All & Sync** (`/admin/api/test-all`, auto-disabling failing cards), scheduled Cron auto-testing, masked key management, and IP security controls.
+- **D1 / SQLite (`migrations/0001_init.sql`)**: Persists API keys, card master switches, category plugin toggles, MCP/OAuth credentials, hashed OAuth codes/tokens, and auto-test state.
 
-## 插件目录结构与扩展方式
+## Plugin Structure & Extending
 
-所有素材源按媒体分类拆分为独立插件目录，互不耦合：
+Providers are organized by media category in decoupled modules:
 
 ```text
 src/plugins/
-├── types.ts        # ImagePlugin / VideoPlugin / AudioPlugin 接口定义
-├── index.ts        # PluginRegistry（自动收集各分类插件、解析别名与过滤规则）
-├── images/         # 图片插件目录（pexels / pixabay / unsplash / openverse / klipy / freepik / shutterstock / wikimedia / nasa / cleveland / met / artic / vam / inaturalist / iconify / cn_web）
-├── videos/         # 视频插件目录（pexels / pixabay / coverr / shutterstock / wikimedia / nasa / archive / mixkit）
-├── audio/          # 音频插件目录（openverse / coverr / freesound / jamendo / epidemicsound / shutterstock / mixkit / wikimedia）
-└── shared/         # 跨分类复用的上游接口工具（不重复造轮子）
+├── types.ts        # ImagePlugin / VideoPlugin / AudioPlugin interfaces
+├── index.ts        # PluginRegistry (collects plugins, resolves aliases & filters)
+├── images/         # pexels / pixabay / unsplash / openverse / klipy / freepik / shutterstock / wikimedia / nasa / cleveland / met / artic / vam / inaturalist / iconify / cn_web
+├── videos/         # pexels / pixabay / coverr / shutterstock / wikimedia / nasa / archive / mixkit
+├── audio/          # openverse / coverr / freesound / jamendo / epidemicsound / shutterstock / mixkit / wikimedia
+└── shared/         # Shared upstream API helpers reused across categories
 ```
 
-**扩展新数据源**：只需在对应分类目录（`images/`、`videos/` 或 `audio/`）新建一个插件文件并导出加入该目录的 `index.ts` 数组即可，无需改动 MCP 协议层或聚合器。
+**Adding a new provider**: Create a plugin file in `images/`, `videos/`, or `audio/` and export it in that folder's `index.ts` array — no changes needed to the MCP protocol layer or aggregator.
 
-## 数据源（22 个云端源）
+## Data Sources (22 Providers)
 
-| source | 需要 Key | 能力 | 内容与 License 说明 |
+| source | API Key / Env | Capabilities | Content & License |
 |---|---|---|---|
-| `pexels` | `PEXELS_API_KEY` | 图+视频 | Pexels License（可商用，免署名） |
-| `pixabay` | `PIXABAY_API_KEY` | 图+视频 | Pixabay Content License（可商用，免署名） |
-| `unsplash` | `UNSPLASH_ACCESS_KEY` | 图 | Unsplash License（可商用，免署名） |
-| `openverse` | 音频免 Key；图片推荐 `OPENVERSE_API_KEY` | 图+音频 | 具体 CC 协议（含是否需署名） |
-| `coverr` | `COVERR_API_KEY` | 视频+音乐 | Coverr License（免费档需署名） |
-| `freesound` | `FREESOUND_API_KEY` | 音频（SFX） | Creative Commons（CC0 / CC-BY，免费 API Key） |
-| `jamendo` | `JAMENDO_CLIENT_ID` | 音频（BGM） | Creative Commons（非商用免费，商用需 Jamendo 授权） |
-| `freepik` | `FREEPIK_API_KEY`（付费 API） | 图 | Freepik API 商业授权（按量付费，控制台标注「付费 API」） |
-| `klipy` | `KLIPY_API_KEY` | 图（GIF 动图） | KLIPY API（免费 API Key，适合表情包/转场贴纸） |
-| `epidemicsound` | `EPIDEMIC_SOUND_API_KEY`（付费 API） | 音频（BGM+SFX） | Epidemic Sound 商业授权（含免费测试层，控制台标注「付费 API」） |
-| `shutterstock` | `SHUTTERSTOCK_API_TOKEN`（付费 API） | 图+视频+音频 | Shutterstock 商业授权（付费 API，控制台标注「付费 API」） |
-| `wikimedia` | 免 Key（默认开） | 图+视频+音频 | CC 协议 / Public Domain（含 OGG/MP3 音频） |
-| `nasa` | 免 Key（默认开） | 图+视频 | Public Domain (NASA) |
-| `cleveland` | 免 Key（默认关，按需开启） | 图 | Cleveland Museum of Art（CC0 公版艺术高清图） |
-| `met` | 免 Key（默认关，按需开启） | 图 | The Metropolitan Museum of Art（大都会艺术博物馆 CC0） |
-| `artic` | 免 Key（默认关，按需开启） | 图 | Art Institute of Chicago（芝加哥艺术博物馆 CC0 / IIIF） |
-| `vam` | 免 Key（默认关，按需开启） | 图 | Victoria and Albert Museum（英国 V&A 设计/海报/时尚馆藏 IIIF） |
-| `inaturalist` | 免 Key（默认开） | 图 | iNaturalist 全球野生动植物实拍（仅返回 CC0 / CC-BY） |
-| `archive` | 免 Key（默认开） | 视频 | Internet Archive Prelinger Public Domain |
-| `mixkit` | 免 Key（默认开） | 视频+音频 | Mixkit License（可商用，免署名） |
-| `iconify` | 免 Key（默认开） | 图（`image_type=icon` 专用） | 150+ 图标集 SVG 直链（支持 URL 参数改色/改尺寸） |
-| `cn_web` | 免 Key（默认开） | 图 | Bing 中国 / 百度 / 搜狗 / 360（`web_search_non_commercial` ⚠️） |
+| `pexels` | `PEXELS_API_KEY` | Images + Video | Pexels License (commercial free, no attribution required) |
+| `pixabay` | `PIXABAY_API_KEY` | Images + Video | Pixabay Content License (commercial free, no attribution required) |
+| `unsplash` | `UNSPLASH_ACCESS_KEY` | Images | Unsplash License (commercial free, no attribution required) |
+| `openverse` | Keyless audio; `OPENVERSE_API_KEY` recommended for images | Images + Audio | Per-item Creative Commons license (`commercial_ok` & `attribution_required`) |
+| `coverr` | `COVERR_API_KEY` | Video + Music | Coverr License (free tier requires attribution) |
+| `freesound` | `FREESOUND_API_KEY` | Audio (SFX) | Creative Commons (CC0 / CC-BY, free API key) |
+| `jamendo` | `JAMENDO_CLIENT_ID` | Audio (BGM) | Creative Commons (free non-commercial; commercial license available) |
+| `freepik` | `FREEPIK_API_KEY` (Paid API) | Images | Freepik API commercial license (tagged `Paid API` in console) |
+| `klipy` | `KLIPY_API_KEY` | Images (`image_type=gif`) | KLIPY API (free key, animated GIFs & stickers) |
+| `epidemicsound` | `EPIDEMIC_SOUND_API_KEY` (Paid API) | Audio (BGM + SFX) | Epidemic Sound commercial license (free dev tier available) |
+| `shutterstock` | `SHUTTERSTOCK_API_TOKEN` (Paid API) | Images + Video + Audio | Shutterstock commercial license (tagged `Paid API` in console) |
+| `wikimedia` | Keyless (enabled by default) | Images + Video + Audio | CC / Public Domain (includes OGG/MP3 audio) |
+| `nasa` | Keyless (enabled by default) | Images + Video | Public Domain (NASA) |
+| `cleveland` | Keyless (disabled by default, opt-in) | Images | Cleveland Museum of Art (CC0 public domain art) |
+| `met` | Keyless (disabled by default, opt-in) | Images | The Metropolitan Museum of Art (CC0 public domain) |
+| `artic` | Keyless (disabled by default, opt-in) | Images | Art Institute of Chicago (CC0 / IIIF) |
+| `vam` | Keyless (disabled by default, opt-in) | Images | Victoria and Albert Museum (editorial / non-commercial) |
+| `inaturalist` | Keyless (enabled by default) | Images | iNaturalist wildlife & nature photos (filtered to CC0 / CC-BY) |
+| `archive` | Keyless (enabled by default) | Video | Internet Archive Prelinger Public Domain |
+| `mixkit` | Keyless (enabled by default) | Video + Audio | Mixkit License (commercial free, no attribution required) |
+| `iconify` | Keyless (enabled by default) | Images (`image_type=icon`) | 150+ open-source SVG icon sets (recolor/resize via URL params) |
+| `cn_web` | Keyless (enabled by default) | Images | Bing CN / Baidu / Sogou / 360 (`web_search_non_commercial` ⚠️) |
 
 ---
 
-## 部署方式
+## Deployment
 
-### 方式一：GitHub Actions 自动编译部署到 Cloudflare（推荐）
+### Option 1: GitHub Actions to Cloudflare Workers (Recommended)
 
-仓库已内置 [.github/workflows/deploy.yml](.github/workflows/deploy.yml)，推送到 `main` / `master` 或手动触发 `workflow_dispatch` 时自动完成质检、前端编译、D1 迁移、单 Worker 部署与 Secret 同步。
+The repository includes [.github/workflows/deploy.yml](.github/workflows/deploy.yml). Pushing to `main` / `master` or running `workflow_dispatch` automatically lints, builds, migrates D1, deploys the single Worker, and syncs Secrets.
 
-在 GitHub 仓库 **Settings → Secrets and variables → Actions → Repository secrets** 仅需添加以下 2 个必填凭据（其余所有配置均在部署后登录后台网页写入 D1，无需配一堆环境变量）：
+Add only 2 required secrets under **Settings → Secrets and variables → Actions → Repository secrets** (all other keys and toggles can be managed in `/admin` and persisted in D1):
 
-| Secret 名称 | 必填 | 说明 |
+| Secret Name | Required | Description |
 |---|---|---|
-| `CLOUDFLARE_API_TOKEN` | 必填 | Cloudflare API Token（需包含 Workers Scripts / D1 / Cloudflare Pages Edit 权限） |
-| `CLOUDFLARE_ACCOUNT_ID` | 必填 | Cloudflare Account ID |
-| `ADMIN_USER` / `ADMIN_PASS` | 可选 | 若想部署前锁定初始管理员账号可填；留空则首次打开后台网页时引导创建管理员账号并存入 D1 |
+| `CLOUDFLARE_API_TOKEN` | Required | Cloudflare API Token (Workers Scripts, D1, and Account permissions) |
+| `CLOUDFLARE_ACCOUNT_ID` | Required | Cloudflare Account ID |
+| `ADMIN_USER` / `ADMIN_PASS` | Optional | Lock initial admin credentials via env; leave unset to create the admin account on first visit to `/admin` |
 
-> D1 数据库会自动按名称 `media-scout-db` 查找或创建，`APP_SECRET` 会自动生成并持久化到 D1；素材源 API Keys、MCP 访问令牌、OAuth 2.0 凭据、插件开关与安全策略全部在后台网页直接管理，未登录前无法查看任何后台数据。
+> The workflow automatically finds or creates D1 database `media-scout-db` and generates `APP_SECRET` in D1.
 
-### 方式二：本地手动部署到 Cloudflare
+### Option 2: Manual Cloudflare Deployment
 
 ```bash
-# 1. 安装依赖与本地验证
+# 1. Install dependencies & verify locally
 npm install
 npm run lint && npm run typecheck && npm run build
 
-# 2. 创建并迁移 D1 数据库（把 database_id 填入 wrangler.jsonc）
+# 2. Create and migrate D1 (put database_id into wrangler.jsonc)
 npx wrangler d1 create media-scout-db
 npm run db:migrate:remote
 
-# 3. 写入密钥并部署单 Worker（含静态管理控制台）
+# 3. Set secrets and deploy the single Worker (includes static Admin UI)
 npx wrangler secret put MCP_AUTH_TOKEN
 npm run deploy:worker
 ```
 
-### 方式三：Docker 本地编译与部署（单容器含管理控制台 + SQLite）
+### Option 3: Docker (Single Container with Admin UI + SQLite)
 
-Docker 版本使用 Node 24 原生 HTTP 与内置 `node:sqlite` 持久化（复用全部 Worker 与 Pages 代码，自动执行 `migrations/*.sql`，单端口同时提供 `/mcp`、`/admin` 控制台与 `/oauth/*`）：
+The Docker build uses Node 24's built-in HTTP server and `node:sqlite`, automatically runs `migrations/*.sql`, and serves `/mcp`, `/admin`, and `/oauth/*` on a single port:
 
 ```bash
-# 1. 准备环境变量（可选，也可以启动后去 /admin 页面填写）
+# 1. Optional: prepare .env (or configure everything in /admin after startup)
 cp .env.example .env
 
-# 2. 使用 Docker Compose 编译并启动
+# 2. Build and start with Docker Compose
 docker compose up -d --build
-# 或直接构建镜像：docker build -t media-scout-mcp:latest .
+# Or build directly: docker build -t media-scout-mcp:latest .
 ```
 
-启动后访问：
-- MCP 端点：`http://127.0.0.1:8000/mcp`
-- 管理控制台（含一键复制 Agent JSON 与 OAuth 配置）：`http://127.0.0.1:8000/admin`
-- 健康检查：`http://127.0.0.1:8000/health`
-- 数据持久化：`./data/media-scout.sqlite`（已通过 `docker-compose.yml` 卷挂载）
+Endpoints after startup:
+- MCP Endpoint: `http://127.0.0.1:8000/mcp`
+- Admin Console: `http://127.0.0.1:8000/admin`
+- Health Check: `http://127.0.0.1:8000/health`
+- Data Persistence: `./data/media-scout.sqlite`
 
-### 方式四：GitHub Actions 自动构建 Docker 镜像与可选 SSH 部署
+### Option 4: GitHub Actions Docker Image Build & Optional SSH Deploy
 
-仓库已内置 [.github/workflows/docker.yml](.github/workflows/docker.yml)，推送到 `main` / `master` 或打 `v*` 标签时：
-1. 自动运行 `lint` / `typecheck` / `build:docker`，并用容器实际启动冒烟验证 `/health`、`/admin` 与 `/mcp`；
-2. 默认使用内置 `GITHUB_TOKEN` 将多架构镜像（`linux/amd64`、`linux/arm64`）推送到 **GitHub Container Registry**（`ghcr.io/<owner>/<repo>:latest`）；
-3. 若额外配置可选 Secrets，可同步推送 Docker Hub 或自动 SSH 到目标服务器执行 `docker compose pull && docker compose up -d`：
+[.github/workflows/docker.yml](.github/workflows/docker.yml) automatically:
+1. Runs `lint`, `typecheck`, `build:docker`, and live container smoke tests (`/health`, `/admin`, `/mcp`);
+2. Publishes multi-arch images (`linux/amd64`, `linux/arm64`) to **GitHub Container Registry** (`ghcr.io/<owner>/<repo>:latest`);
+3. Optionally mirrors to Docker Hub or deploys over SSH (`docker compose pull && docker compose up -d`):
 
-| Secret 名称 | 必填 | 说明 |
+| Secret Name | Required | Description |
 |---|---|---|
-| `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` | 可选 | 配置后额外同步镜像到 Docker Hub（可配 `DOCKERHUB_REPO` 自定义仓库名） |
-| `DEPLOY_HOST` / `DEPLOY_USER` / `DEPLOY_SSH_KEY` | 可选 | 目标服务器 SSH 信息；配置后自动更新 `docker-compose.yml` 并拉取最新镜像重启（`DEPLOY_PORT` 默认 `22`，`DEPLOY_PATH` 默认 `/opt/media-scout-mcp`） |
-
-> 💡 线上服务器直接拉取 GHCR 镜像时，只需复制 `docker-compose.yml` 与 `.env`，执行 `DOCKER_IMAGE=ghcr.io/<owner>/<repo>:latest docker compose up -d` 即可，无需在服务器本地编译。
+| `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` | Optional | Also push images to Docker Hub (`DOCKERHUB_REPO` customizable) |
+| `DEPLOY_HOST` / `DEPLOY_USER` / `DEPLOY_SSH_KEY` | Optional | Target SSH server for auto-deploy (`DEPLOY_PORT` default `22`, `DEPLOY_PATH` default `/opt/media-scout-mcp`) |
 
 ---
 
-## 环境变量说明与使用方式
+## Environment Variables & Priority
 
-### 1. 优先级与生效方式
+### 1. Precedence
 
-所有配置遵循统一优先级：**环境变量 / Worker Secret > 后台写入的数据库（CF D1 / Docker SQLite）> 默认值**。
-- 当某个 Key（如 `MCP_AUTH_TOKEN` 或 `PEXELS_API_KEY`）通过环境变量注入且非空时，**会直接覆盖数据库中的同名配置**，且在管理后台中对应字段会显示为托管只读状态；
-- 留空的 Key 可以在部署后随时通过 `/admin` 管理页面保存进 D1 / SQLite，**无需重新编译或重启**。
+All settings follow: **Environment Variables / Worker Secrets > Database (CF D1 / Docker SQLite) > Defaults**.
+- Non-empty env vars/secrets override database values and appear read-only in `/admin`.
+- Unset keys can be updated anytime via `/admin` without restarting or redeploying.
 
-在不同部署模式下设置环境变量的方法：
-- **Cloudflare Workers**：非敏感开关写在 `wrangler.jsonc` 的 `vars`；敏感密钥用 `npx wrangler secret put <变量名>`，或放到 GitHub Secrets 由 CI 自动同步。
-- **Docker 本地部署**：写入同目录 `.env` 文件（`docker-compose.yml` 会自动注入），或在执行 `docker run -e KEY=VALUE` / 修改 `docker-compose.yml` 的 `environment` 传入。
-- **本地开发（`wrangler dev`）**：敏感密钥放在 `.dev.vars` 文件中（已被 `.gitignore` 忽略）。
+### 2. Full Variable Reference
 
-### 2. 全量环境变量清单
-
-| 变量名 | 默认值 | 适用场景 | 说明 |
+| Variable | Default | Scope | Description |
 |---|---|---|---|
-| `ADMIN_USER` | 空 | 通用 | 后台管理员登录用户名（与 `ADMIN_PASS` 同时非空时启用账号密码登录） |
-| `ADMIN_PASS` | 空 | 通用 | 后台管理员登录密码（由 Env/Secret 托管时优先于数据库；留空可在后台面板设置） |
-| `APP_SECRET` | 空 | 通用 | 后台登录 Session Cookie HMAC 签名密钥（留空时自动生成写入 D1/SQLite） |
-| `MCP_AUTH_TOKEN` | 空 | 通用 | Bearer 访问令牌；设置后 `/mcp` 与 `/admin/api/*` 支持 `Authorization: Bearer <token>` |
-| `OAUTH_CLIENT_ID` | 空 | 通用 | OAuth 2.0 客户端 ID（与 Secret 同时非空时启用 OAuth 2.0，可用于 Gemini 等连接器） |
-| `OAUTH_CLIENT_SECRET` | 空 | 通用 | OAuth 2.0 客户端密钥 |
-| `OAUTH_REDIRECT_ALLOWLIST` | 空 | 通用 | OAuth 2.0 回调地址白名单（逗号分隔 Origin 或 URL，留空允许所有有效 http/https） |
-| `PUBLIC_MCP_URL` | 空 | 通用 | 后台「MCP 服务地址」默认显示的端点 URL（不填时按当前访问域名 `/mcp` 显示） |
-| `ADMIN_ORIGIN` | 空 | CF Worker | 独立跨域访问 `/admin/api/*` 时允许的前端 Origin（走同域代理或 Docker 时留空） |
-| `TRUST_PROXY` | `0` | 仅 Docker | 设为 `1` 时信任反代透传的 `cf-connecting-ip`/`x-forwarded-for`，否则取真实 socket IP |
-| `PEXELS_API_KEY` | 空 | 通用 | Pexels API Key，配置即启用（图+视频） |
-| `PIXABAY_API_KEY` | 空 | 通用 | Pixabay API Key，配置即启用（图+视频） |
-| `UNSPLASH_ACCESS_KEY` | 空 | 通用 | Unsplash Access Key，配置即启用（图） |
-| `OPENVERSE_API_KEY` | 空 | 通用 | Openverse API Key（音频免 Key；图片推荐配 Key 提额） |
-| `ENABLE_OPENVERSE` | `0` | 通用 | 设为 `1` 允许无 Key 匿名搜 Openverse 图片（仅 5 次/小时） |
-| `COVERR_API_KEY` | 空 | 通用 | Coverr API Key，配置即启用（视频+音乐） |
-| `FREESOUND_API_KEY` | 空 | 通用 | Freesound API Key（免费，推荐在后台控制台配置，音频 SFX） |
-| `JAMENDO_CLIENT_ID` | 空 | 通用 | Jamendo Client ID（免费非商用，推荐在后台控制台配置，音频 BGM） |
-| `FREEPIK_API_KEY` | 空 | 通用 | Freepik 付费 API Key（推荐在后台控制台配置，图片） |
-| `SHUTTERSTOCK_API_TOKEN` | 空 | 通用 | Shutterstock 付费 API Token（推荐在后台控制台配置，图+视频+音频） |
-| `KLIPY_API_KEY` | 空 | 通用 | KLIPY GIF 检索 API Key（免费，推荐在后台控制台配置，图片/GIF） |
-| `EPIDEMIC_SOUND_API_KEY` | 空 | 通用 | Epidemic Sound 付费 API Key（含免费测试层，音频 BGM+SFX） |
-| `ENABLE_WIKIMEDIA` / `ENABLE_CN_SEARCH` / `ENABLE_MIXKIT` / `ENABLE_NASA` / `ENABLE_ARCHIVE` / `ENABLE_ICONIFY` / `ENABLE_INATURALIST`（默认开）；`ENABLE_CLEVELAND` / `ENABLE_MET` / `ENABLE_ARTIC` / `ENABLE_VAM`（默认关） | 见左侧 | 通用 | 全局开关（设 `0`/`1` 强制锁定对应数据源；留空可直接在后台通过卡片总开关或分类子开关切换） |
-| `ENABLE_IMAGES_<ID>` / `ENABLE_VIDEOS_<ID>` / `ENABLE_AUDIO_<ID>` | 留空 | 通用 | 分分类插件级强制开关（例如 `ENABLE_IMAGES_PEXELS=0`，非空时锁定对应分类开关） |
-| `HTTP_TIMEOUT_MS` | `15000` | 通用 | 单次上游 HTTP 请求超时（毫秒） |
-| `USER_AGENT` | 内置标识 | 通用 | 自定义请求头 UA（Wikimedia 建议生产环境附联系方式） |
-| `LOG_LEVEL` | `INFO` | 通用 | 日志级别 |
-| `MCP_HOST` / `MCP_PORT` | `0.0.0.0` / `8000` | 仅 Docker | Docker 容器监听地址与端口 |
-| `DB_PATH` | `/app/data/media-scout.sqlite` | 仅 Docker | Docker 内置 SQLite 数据库路径 |
+| `ADMIN_USER` | Empty | All | Admin console username |
+| `ADMIN_PASS` | Empty | All | Admin console password (leave empty to set via `/admin` setup) |
+| `APP_SECRET` | Empty | All | Session cookie HMAC secret (auto-generated into D1/SQLite if empty) |
+| `MCP_AUTH_TOKEN` | Empty | All | Bearer token for `/mcp` and `/admin/api/*` |
+| `OAUTH_CLIENT_ID` | Empty | All | OAuth 2.0 Client ID |
+| `OAUTH_CLIENT_SECRET` | Empty | All | OAuth 2.0 Client Secret |
+| `OAUTH_REDIRECT_ALLOWLIST` | Empty | All | Comma-separated allowed OAuth redirect origins/URLs (empty = any valid http/https) |
+| `PUBLIC_MCP_URL` | Empty | All | Default endpoint URL shown in `/admin` |
+| `ADMIN_ORIGIN` | Empty | Worker | Allowed CORS origin for cross-origin admin API access |
+| `TRUST_PROXY` | `0` | Docker | Set `1` behind a reverse proxy to trust `cf-connecting-ip` / `x-forwarded-for` |
+| `PEXELS_API_KEY` | Empty | All | Pexels API Key (images + video) |
+| `PIXABAY_API_KEY` | Empty | All | Pixabay API Key (images + video) |
+| `UNSPLASH_ACCESS_KEY` | Empty | All | Unsplash Access Key (images) |
+| `OPENVERSE_API_KEY` | Empty | All | Openverse API Key (audio is keyless; key recommended for images) |
+| `ENABLE_OPENVERSE` | `0` | All | Set `1` to allow anonymous Openverse image search (5 req/hr) |
+| `COVERR_API_KEY` | Empty | All | Coverr API Key (video + music) |
+| `FREESOUND_API_KEY` | Empty | All | Freesound API Key (free, audio SFX) |
+| `JAMENDO_CLIENT_ID` | Empty | All | Jamendo Client ID (free non-commercial, audio BGM) |
+| `FREEPIK_API_KEY` | Empty | All | Freepik Paid API Key (images) |
+| `SHUTTERSTOCK_API_TOKEN` | Empty | All | Shutterstock Paid API Token (images + video + audio) |
+| `KLIPY_API_KEY` | Empty | All | KLIPY API Key (free, animated GIFs) |
+| `EPIDEMIC_SOUND_API_KEY` | Empty | All | Epidemic Sound API Key (paid / free dev tier, audio) |
+| `ENABLE_WIKIMEDIA` / `ENABLE_CN_SEARCH` / `ENABLE_MIXKIT` / `ENABLE_NASA` / `ENABLE_ARCHIVE` / `ENABLE_ICONIFY` / `ENABLE_INATURALIST` (on) · `ENABLE_CLEVELAND` / `ENABLE_MET` / `ENABLE_ARTIC` / `ENABLE_VAM` (off) | See left | All | Force-lock global source flags (`0` / `1`); leave unset to manage via `/admin` |
+| `ENABLE_IMAGES_<ID>` / `ENABLE_VIDEOS_<ID>` / `ENABLE_AUDIO_<ID>` | Empty | All | Per-category toggle lock (e.g. `ENABLE_IMAGES_PEXELS=0`) |
+| `HTTP_TIMEOUT_MS` | `15000` | All | Upstream HTTP request timeout (ms) |
+| `USER_AGENT` | Built-in | All | Custom outbound User-Agent |
+| `LOG_LEVEL` | `INFO` | All | Logging verbosity |
+| `MCP_HOST` / `MCP_PORT` | `0.0.0.0` / `8000` | Docker | Container bind host and port |
+| `DB_PATH` | `/app/data/media-scout.sqlite` | Docker | SQLite database file path |
 
 ---
 
-## MCP 客户端连接
+## MCP Client Configuration
 
-1. **请求头 Bearer Token（Antigravity / Cursor / Claude Desktop 等）**：
+1. **Bearer Token (Cursor / Claude Desktop / CLI)**:
 
 ```json
 {
@@ -197,10 +190,10 @@ docker compose up -d --build
 }
 ```
 
-2. **OAuth 2.0（Gemini 等 Web 自定义连接器）**：直接填写 MCP 服务地址 `https://<your-endpoint>/mcp` 与后台生成/配置的 `OAuth 2.0 客户端 ID` 和 `Client Secret` 即可。
+2. **OAuth 2.0 (Web Connectors)**: Point your connector to `https://<your-endpoint>/mcp` with the `OAuth 2.0 Client ID` and `Client Secret` generated in `/admin`.
 
-## 合规与版权说明
+## Compliance & Licensing Notice
 
-- **官方 API 源（20 个）**：Pexels、Pixabay、Unsplash、Openverse、Coverr、Freesound、Jamendo、KLIPY、Freepik、Shutterstock、Epidemic Sound、Wikimedia Commons、NASA、Internet Archive、Cleveland、The Met、Art Institute of Chicago、V&A、iNaturalist、Iconify 均通过官方公开 API 或授权 Key 访问。
-- **网页解析源（`cn_web` / `mixkit`）**：`cn_web` 通过解析中文搜索引擎公开结果返回图片（`commercial_ok=false`），`mixkit` 通过解析公开页面获取直链。若用于商业项目或追求严格 API 合规，可在后台使用卡片右上角**「启用」总开关**一键关闭对应数据源。
-- 所有返回结果均附带 `license`、`commercial_ok` 与 `attribution_required` 字段，正式发布前请按单条素材协议核实署名与商用授权。
+- **Official API Sources (20 providers)**: Pexels, Pixabay, Unsplash, Openverse, Coverr, Freesound, Jamendo, KLIPY, Freepik, Shutterstock, Epidemic Sound, Wikimedia Commons, NASA, Internet Archive, Cleveland Museum of Art, The Met, Art Institute of Chicago, V&A Museum, iNaturalist, and Iconify use official APIs.
+- **Web-Parsed Sources (`cn_web` / `mixkit`)**: `cn_web` parses public Chinese web search results (`commercial_ok=false`), and `mixkit` parses public catalog pages. Disable either source with one click via its card master switch in `/admin` if strict API-only or commercial-only compliance is required.
+- Always verify `license`, `commercial_ok`, and `attribution_required` on each asset before publishing.
