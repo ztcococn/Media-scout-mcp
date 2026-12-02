@@ -20,6 +20,9 @@ export const PLUGIN_TOGGLE_KEYS = [
   "enable_images_cleveland",
   "enable_images_freepik",
   "enable_images_shutterstock",
+  "enable_images_tenor",
+  "enable_images_met",
+  "enable_images_artic",
   "enable_videos_pexels",
   "enable_videos_pixabay",
   "enable_videos_coverr",
@@ -34,7 +37,8 @@ export const PLUGIN_TOGGLE_KEYS = [
   "enable_audio_wikimedia",
   "enable_audio_freesound",
   "enable_audio_jamendo",
-  "enable_audio_shutterstock"
+  "enable_audio_shutterstock",
+  "enable_audio_epidemicsound"
 ] as const;
 
 export type PluginToggleKey = (typeof PLUGIN_TOGGLE_KEYS)[number];
@@ -60,6 +64,8 @@ export const CONFIGURABLE_KEYS = [
   "jamendo_client_id",
   "freepik_api_key",
   "shutterstock_api_token",
+  "tenor_api_key",
+  "epidemic_sound_api_key",
   "enable_openverse",
   "mcp_auth_token",
   "oauth_client_id",
@@ -102,6 +108,9 @@ export const PLUGIN_TOGGLE_SPECS: readonly PluginToggleSpec[] = [
   { key: "enable_images_unsplash", category: "images", sourceId: "unsplash", catEnvKey: "ENABLE_IMAGES_UNSPLASH", defaultEnabled: true },
   { key: "enable_images_freepik", category: "images", sourceId: "freepik", catEnvKey: "ENABLE_IMAGES_FREEPIK", defaultEnabled: true },
   { key: "enable_images_shutterstock", category: "images", sourceId: "shutterstock", catEnvKey: "ENABLE_IMAGES_SHUTTERSTOCK", defaultEnabled: true },
+  { key: "enable_images_tenor", category: "images", sourceId: "tenor", catEnvKey: "ENABLE_IMAGES_TENOR", defaultEnabled: true },
+  { key: "enable_images_met", category: "images", sourceId: "met", catEnvKey: "ENABLE_IMAGES_MET", legacyEnvKey: "ENABLE_MET", defaultEnabled: true },
+  { key: "enable_images_artic", category: "images", sourceId: "artic", catEnvKey: "ENABLE_IMAGES_ARTIC", legacyEnvKey: "ENABLE_ARTIC", defaultEnabled: true },
   {
     key: "enable_images_openverse",
     category: "images",
@@ -191,6 +200,7 @@ export const PLUGIN_TOGGLE_SPECS: readonly PluginToggleSpec[] = [
   { key: "enable_audio_freesound", category: "audio", sourceId: "freesound", catEnvKey: "ENABLE_AUDIO_FREESOUND", defaultEnabled: true },
   { key: "enable_audio_jamendo", category: "audio", sourceId: "jamendo", catEnvKey: "ENABLE_AUDIO_JAMENDO", defaultEnabled: true },
   { key: "enable_audio_shutterstock", category: "audio", sourceId: "shutterstock", catEnvKey: "ENABLE_AUDIO_SHUTTERSTOCK", defaultEnabled: true },
+  { key: "enable_audio_epidemicsound", category: "audio", sourceId: "epidemicsound", catEnvKey: "ENABLE_AUDIO_EPIDEMICSOUND", defaultEnabled: true },
   {
     key: "enable_audio_mixkit",
     category: "audio",
@@ -229,6 +239,8 @@ export interface Settings {
   jamendoClientId: string;
   freepikApiKey: string;
   shutterstockApiToken: string;
+  tenorApiKey: string;
+  epidemicSoundApiKey: string;
   enableWikimedia: boolean;
   enableCnSearch: boolean;
   enableMixkit: boolean;
@@ -236,6 +248,8 @@ export interface Settings {
   enableArchive: boolean;
   enableIconify: boolean;
   enableCleveland: boolean;
+  enableMet: boolean;
+  enableArtic: boolean;
   pluginToggles: Record<PluginCategoryKey, Record<string, PluginToggleState>>;
   httpTimeoutMs: number;
   userAgent: string;
@@ -465,6 +479,8 @@ export function buildSettings(env: Env, d1Config: Readonly<Record<string, string
     jamendoClientId: pickKey(env.JAMENDO_CLIENT_ID, d1Config["jamendo_client_id"]),
     freepikApiKey: pickKey(env.FREEPIK_API_KEY, d1Config["freepik_api_key"]),
     shutterstockApiToken: pickKey(env.SHUTTERSTOCK_API_TOKEN, d1Config["shutterstock_api_token"]),
+    tenorApiKey: pickKey(env.TENOR_API_KEY, d1Config["tenor_api_key"]),
+    epidemicSoundApiKey: pickKey(env.EPIDEMIC_SOUND_API_KEY, d1Config["epidemic_sound_api_key"]),
     enableWikimedia: parseBool(env.ENABLE_WIKIMEDIA, true),
     enableCnSearch: parseBool(env.ENABLE_CN_SEARCH, true),
     enableMixkit: parseBool(env.ENABLE_MIXKIT, true),
@@ -472,6 +488,8 @@ export function buildSettings(env: Env, d1Config: Readonly<Record<string, string
     enableArchive: parseBool(env.ENABLE_ARCHIVE, true),
     enableIconify: parseBool(env.ENABLE_ICONIFY, true),
     enableCleveland: parseBool(env.ENABLE_CLEVELAND, true),
+    enableMet: parseBool(env.ENABLE_MET, true),
+    enableArtic: parseBool(env.ENABLE_ARTIC, true),
     pluginToggles,
     httpTimeoutMs: parsePositiveInt(env.HTTP_TIMEOUT_MS, 15000, "HTTP_TIMEOUT_MS"),
     userAgent: (env.USER_AGENT ?? "").trim() || DEFAULT_USER_AGENT,
