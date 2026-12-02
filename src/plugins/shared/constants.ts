@@ -35,3 +35,15 @@ export const SHUTTERSTOCK_LICENSE_LABEL =
 export function shutterstockHeaders(apiToken: string): Record<string, string> {
   return { Authorization: `Bearer ${apiToken}`, Accept: "application/json" };
 }
+
+export const TENOR_API_ROOT = "https://tenor.googleapis.com/v2";
+export const TENOR_LICENSE_LABEL =
+  "Tenor GIF API — free API key; check platform terms before commercial redistribution";
+
+export const EPIDEMIC_SOUND_API_ROOT = "https://api.epidemicsound.com/v0";
+export const EPIDEMIC_SOUND_LICENSE_LABEL =
+  "Epidemic Sound Commercial API License — cleared for commercial use under your API plan";
+
+export function epidemicSoundHeaders(apiKey: string): Record<string, string> {
+  return { Authorization: `Bearer ${apiKey}`, Accept: "application/json" };
+}
