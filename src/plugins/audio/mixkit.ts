@@ -63,13 +63,33 @@ export const mixkitAudioPlugin: AudioPlugin = {
     }
 
     const gathered: Record<"music" | "sfx", AudioResult[]> = { music: [], sfx: [] };
+    const slugTokens = slug ? slug.split("-").filter((t) => t.length >= 3) : [];
     for (const page of pages) {
-      let htmlText: string;
-      try {
-        htmlText = await fetchMixkitPage(ctx, page.url);
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-        ctx.warn(`mixkit/${page.kind}: ${msg}`.slice(0, 160));
+      const candidateUrls = [page.url];
+      if (slugTokens.length > 1) {
+        const basePrefix = page.kind === "music" ? "https://mixkit.co/free-stock-music" : "https://mixkit.co/free-sound-effects";
+        for (const tok of slugTokens.slice(0, 2)) {
+          candidateUrls.push(`${basePrefix}/${tok}/`);
+        }
+      }
+      let htmlText = "";
+      let lastErr = "";
+      let activeUrl = page.url;
+      for (const candidateUrl of candidateUrls) {
+        try {
+          htmlText = await fetchMixkitPage(ctx, candidateUrl);
+          activeUrl = candidateUrl;
+          if (uniqueMixkitLinks(htmlText, page.linkRe).length > 0) {
+            break;
+          }
+        } catch (err: unknown) {
+          lastErr = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+        }
+      }
+      if (!htmlText) {
+        if (lastErr) {
+          ctx.warn(`mixkit/${page.kind}: ${lastErr}`.slice(0, 160));
+        }
         continue;
       }
 
@@ -82,7 +102,7 @@ export const mixkitAudioPlugin: AudioPlugin = {
         }
       }
 
-      const baseUrl = page.url.replace(/\/+$/, "");
+      const baseUrl = activeUrl.replace(/\/+$/, "");
       for (const item of uniqueMixkitLinks(htmlText, page.linkRe)) {
         const audioUrl = assets.get(item.id);
         if (!audioUrl) {

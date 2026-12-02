@@ -109,11 +109,19 @@ export async function aggregateImages(
   const requested = (options.sources || "auto").trim().toLowerCase();
   const isAutoSources = requested === "" || requested === "auto" || requested === "all";
   let plugins = resolvedPlugins;
-  if (isAutoSources && !CJK_RE.test(options.query) && plugins.length > 1) {
+  const hasCjk = CJK_RE.test(options.query);
+  if (isAutoSources && !hasCjk && plugins.length > 1) {
     const withoutCn = plugins.filter((p) => p.plugin.id !== "cn_web");
     if (withoutCn.length > 0 && withoutCn.length < plugins.length) {
       plugins = withoutCn;
       notes.push("cn_web skipped for non-Chinese auto query (pass sources='cn_web' to include it explicitly)");
+    }
+  } else if (isAutoSources && hasCjk && plugins.length > 1) {
+    const englishOnlyArchives = new Set(["artic", "met", "cleveland", "vam", "nasa", "inaturalist"]);
+    const filtered = plugins.filter((p) => !englishOnlyArchives.has(p.plugin.id));
+    if (filtered.length > 0 && filtered.length < plugins.length) {
+      plugins = filtered;
+      notes.push("English-only museum/archive sources skipped for Chinese auto query (pass explicit sources to include)");
     }
   }
 

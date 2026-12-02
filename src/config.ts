@@ -116,9 +116,9 @@ export const PLUGIN_TOGGLE_SPECS: readonly PluginToggleSpec[] = [
   { key: "enable_images_freepik", category: "images", sourceId: "freepik", catEnvKey: "ENABLE_IMAGES_FREEPIK", defaultEnabled: true },
   { key: "enable_images_shutterstock", category: "images", sourceId: "shutterstock", catEnvKey: "ENABLE_IMAGES_SHUTTERSTOCK", defaultEnabled: true },
   { key: "enable_images_klipy", category: "images", sourceId: "klipy", catEnvKey: "ENABLE_IMAGES_KLIPY", defaultEnabled: true },
-  { key: "enable_images_met", category: "images", sourceId: "met", catEnvKey: "ENABLE_IMAGES_MET", legacyEnvKey: "ENABLE_MET", defaultEnabled: true },
-  { key: "enable_images_artic", category: "images", sourceId: "artic", catEnvKey: "ENABLE_IMAGES_ARTIC", legacyEnvKey: "ENABLE_ARTIC", defaultEnabled: true },
-  { key: "enable_images_vam", category: "images", sourceId: "vam", catEnvKey: "ENABLE_IMAGES_VAM", legacyEnvKey: "ENABLE_VAM", defaultEnabled: true },
+  { key: "enable_images_met", category: "images", sourceId: "met", catEnvKey: "ENABLE_IMAGES_MET", legacyEnvKey: "ENABLE_MET", defaultEnabled: false },
+  { key: "enable_images_artic", category: "images", sourceId: "artic", catEnvKey: "ENABLE_IMAGES_ARTIC", legacyEnvKey: "ENABLE_ARTIC", defaultEnabled: false },
+  { key: "enable_images_vam", category: "images", sourceId: "vam", catEnvKey: "ENABLE_IMAGES_VAM", legacyEnvKey: "ENABLE_VAM", defaultEnabled: false },
   { key: "enable_images_inaturalist", category: "images", sourceId: "inaturalist", catEnvKey: "ENABLE_IMAGES_INATURALIST", legacyEnvKey: "ENABLE_INATURALIST", defaultEnabled: true },
   {
     key: "enable_images_openverse",
@@ -166,7 +166,7 @@ export const PLUGIN_TOGGLE_SPECS: readonly PluginToggleSpec[] = [
     sourceId: "cleveland",
     catEnvKey: "ENABLE_IMAGES_CLEVELAND",
     legacyEnvKey: "ENABLE_CLEVELAND",
-    defaultEnabled: true
+    defaultEnabled: false
   },
   { key: "enable_videos_pexels", category: "videos", sourceId: "pexels", catEnvKey: "ENABLE_VIDEOS_PEXELS", defaultEnabled: true },
   { key: "enable_videos_pixabay", category: "videos", sourceId: "pixabay", catEnvKey: "ENABLE_VIDEOS_PIXABAY", defaultEnabled: true },

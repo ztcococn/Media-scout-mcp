@@ -400,10 +400,10 @@ export const cnWebImagePlugin: ImagePlugin = {
       }
     }
 
-    for (const msg of engineErrors) {
-      ctx.warn(msg);
-    }
     if (ok.length === 0 && engineErrors.length > 0) {
+      for (const msg of engineErrors) {
+        ctx.warn(msg);
+      }
       throw new Error(engineErrors.join("; "));
     }
     return interleaveResults(ok, limit);
