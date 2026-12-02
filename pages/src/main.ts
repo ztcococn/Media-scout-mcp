@@ -1,6 +1,8 @@
 interface SourceStatusEntry {
   enabled: boolean;
   configured: boolean;
+  paid?: boolean;
+  key_last4?: string;
   reason: string;
   masked: string;
   capabilities?: ("images" | "videos" | "audio")[];
@@ -170,7 +172,7 @@ const I18N: Record<Lang, Record<string, string>> = {
     "filter.paid": "付费 API",
     "filter.searchPh": "筛选数据源名称…",
     "source.empty": "没有匹配的数据源，请调整筛选条件。",
-    "source.emptyPaid": "当前尚未接入付费商业 API 渠道，可在后端插件目录扩展 Freepik、Shutterstock、Storyblocks 等付费源。",
+    "source.emptyPaid": "没有匹配的付费 API 数据源。",
     "source.running": "运行中",
     "source.missingKey": "缺 API Key",
     "source.stopped": "已停用",
@@ -241,7 +243,25 @@ const I18N: Record<Lang, Record<string, string>> = {
     "sys.logoutBtn": "退出当前会话",
     "msg.saving": "正在保存…",
     "msg.saved": "已保存，立即生效",
-    "msg.loggedOut": "未登录"
+    "msg.loggedOut": "未登录",
+    "msg.offline": "离线",
+    "msg.managedByEnv": "由环境变量托管",
+    "msg.accessDenied": "拒绝访问",
+    "msg.loadFailed": "状态加载失败",
+    "msg.connFailed": "连接失败",
+    "msg.reqFailed": "请求失败",
+    "nav.label": "控制台分区",
+    "action.switchLang": "切换语言 (中文 / English)",
+    "source.paidTag": "付费 API",
+    "source.notConfigured": "未配置",
+    "source.envOn": "环境变量 · 开",
+    "source.envOff": "环境变量 · 关",
+    "source.anon": "匿名",
+    "mcp.tokenLabel": "MCP Bearer 令牌",
+    "mcp.oauthSecret": "OAuth 2.0 客户端密钥",
+    "sys.envManaged": "环境变量",
+    "sys.authModePassword": "账号密码会话",
+    "page.title": "media-scout-mcp — 素材检索控制台"
   },
   en: {
     "brand.subtitle": "Multi-source image, video & audio search service for AI editing and content creation",
@@ -289,7 +309,7 @@ const I18N: Record<Lang, Record<string, string>> = {
     "filter.paid": "Paid API",
     "filter.searchPh": "Filter sources…",
     "source.empty": "No matching sources. Adjust your filters.",
-    "source.emptyPaid": "No paid commercial API sources configured yet. You can add plugins such as Freepik, Shutterstock, or Storyblocks.",
+    "source.emptyPaid": "No matching paid API sources.",
     "source.running": "Active",
     "source.missingKey": "Key Required",
     "source.stopped": "Disabled",
@@ -360,7 +380,25 @@ const I18N: Record<Lang, Record<string, string>> = {
     "sys.logoutBtn": "Sign Out",
     "msg.saving": "Saving…",
     "msg.saved": "Saved and applied",
-    "msg.loggedOut": "Signed out"
+    "msg.loggedOut": "Signed out",
+    "msg.offline": "Offline",
+    "msg.managedByEnv": "Managed by env",
+    "msg.accessDenied": "Access denied",
+    "msg.loadFailed": "Failed to load status",
+    "msg.connFailed": "Connection failed",
+    "msg.reqFailed": "Request failed",
+    "nav.label": "Console sections",
+    "action.switchLang": "Switch language (中文 / English)",
+    "source.paidTag": "Paid API",
+    "source.notConfigured": "Not configured",
+    "source.envOn": "Env · On",
+    "source.envOff": "Env · Off",
+    "source.anon": "Anon",
+    "mcp.tokenLabel": "MCP Bearer Token",
+    "mcp.oauthSecret": "OAuth 2.0 Client Secret",
+    "sys.envManaged": "Env",
+    "sys.authModePassword": "Password Session",
+    "page.title": "media-scout-mcp — Media Search Console"
   }
 };
 
@@ -369,7 +407,11 @@ const SOURCE_KEY_MAP: Record<string, SourceKeyMeta> = {
   pixabay: { configKey: "pixabay_api_key", envName: "PIXABAY_API_KEY", label: "Pixabay API Key" },
   unsplash: { configKey: "unsplash_access_key", envName: "UNSPLASH_ACCESS_KEY", label: "Unsplash Access Key" },
   openverse: { configKey: "openverse_api_key", envName: "OPENVERSE_API_KEY", label: "Openverse API Key" },
-  coverr: { configKey: "coverr_api_key", envName: "COVERR_API_KEY", label: "Coverr API Key" }
+  coverr: { configKey: "coverr_api_key", envName: "COVERR_API_KEY", label: "Coverr API Key" },
+  freesound: { configKey: "freesound_api_key", envName: "FREESOUND_API_KEY", label: "Freesound API Key" },
+  jamendo: { configKey: "jamendo_client_id", envName: "JAMENDO_CLIENT_ID", label: "Jamendo Client ID" },
+  freepik: { configKey: "freepik_api_key", envName: "FREEPIK_API_KEY", label: "Freepik API Key" },
+  shutterstock: { configKey: "shutterstock_api_token", envName: "SHUTTERSTOCK_API_TOKEN", label: "Shutterstock API Token" }
 };
 
 const SOURCE_INFO_MAP: Record<string, SourceInfoMeta> = {
@@ -432,6 +474,26 @@ const SOURCE_INFO_MAP: Record<string, SourceInfoMeta> = {
     paid: false,
     zh: { title: "克利夫兰艺术博物馆", desc: "海量世界名画、雕塑与艺术品超清馆藏开放图库。", license: "CC0 公版免费可商用 · 免 Key" },
     en: { title: "Cleveland Museum of Art", desc: "High-resolution fine art paintings, sculptures, and museum collections.", license: "CC0 Public Domain · Keyless" }
+  },
+  freesound: {
+    paid: false,
+    zh: { title: "Freesound", desc: "全球大型开源社区音效（SFX）与环境音素材库，涵盖转场、拟音与自然声景。", license: "Creative Commons（CC0 / CC-BY）· 免费 API Key" },
+    en: { title: "Freesound", desc: "Collaborative open database of sound effects (SFX), foley, and ambient field recordings.", license: "Creative Commons (CC0 / CC-BY) · Free API Key" }
+  },
+  jamendo: {
+    paid: false,
+    zh: { title: "Jamendo", desc: "独立音乐人曲库，提供丰富风格的背景音乐（BGM）与人声曲目。", license: "Creative Commons（个人免费，商用需商业授权）· 免费 Client ID" },
+    en: { title: "Jamendo", desc: "Independent music catalog offering diverse background music (BGM) tracks.", license: "Creative Commons (non-commercial free; commercial license available) · Free Client ID" }
+  },
+  freepik: {
+    paid: true,
+    zh: { title: "Freepik", desc: "商业级摄影图、矢量插画与设计素材库，适合营销视觉与平面创作。", license: "Freepik API 商业授权 · 付费 API Key" },
+    en: { title: "Freepik", desc: "Commercial-grade stock photography, vectors, and design assets.", license: "Freepik API commercial license · Paid API Key" }
+  },
+  shutterstock: {
+    paid: true,
+    zh: { title: "Shutterstock", desc: "全球大型商业正版图库、高清视频 B-roll 与配乐/音效综合媒体库。", license: "Shutterstock 商业授权 · 付费 API Token" },
+    en: { title: "Shutterstock", desc: "Major commercial stock library covering photos, HD video B-roll, and audio tracks.", license: "Shutterstock commercial license · Paid API Token" }
   }
 };
 
@@ -449,7 +511,35 @@ let latestSession: SessionResponse | null = null;
 let activeFilter: FilterKind = "all";
 let searchQuery = "";
 const pendingToggleChanges = new Map<string, boolean>();
-const probeCache = new Map<string, { ok: boolean; text: string }>();
+interface ProbeCacheEntry {
+  ok: boolean;
+  results?: number | undefined;
+  latencyMs?: number | undefined;
+  error?: string | undefined;
+}
+const probeCache = new Map<string, ProbeCacheEntry>();
+
+function formatProbeEntry(entry: ProbeCacheEntry): string {
+  if (entry.ok) {
+    return currentLang === "zh"
+      ? `正常 · ${entry.results ?? 0} 条 · ${entry.latencyMs ?? 0}ms`
+      : `OK · ${entry.results ?? 0} results · ${entry.latencyMs ?? 0}ms`;
+  }
+  return entry.error ?? t("msg.reqFailed");
+}
+
+function formatKeyState(item: UnifiedSourceItem): string {
+  const last4 =
+    item.status.key_last4 ??
+    item.status.masked.match(/\*{4}([^)\s]+)/)?.[1];
+  if (last4) {
+    return currentLang === "zh" ? `已配置 (****${last4})` : `Configured (****${last4})`;
+  }
+  if (item.keyMeta) {
+    return t("source.notConfigured");
+  }
+  return t("source.keylessNote");
+}
 
 function t(key: string): string {
   return I18N[currentLang][key] ?? I18N.zh[key] ?? key;
@@ -461,6 +551,7 @@ function categoryLabel(cat: "images" | "videos" | "audio"): string {
 
 function applyTranslations(): void {
   document.documentElement.lang = currentLang === "zh" ? "zh-CN" : "en";
+  document.title = t("page.title");
   getRequiredElement<HTMLButtonElement>("lang-toggle-btn").textContent = currentLang === "zh" ? "EN" : "中文";
 
   for (const el of document.querySelectorAll<HTMLElement>("[data-i18n]")) {
@@ -475,9 +566,24 @@ function applyTranslations(): void {
       el.placeholder = t(key);
     }
   }
+  for (const el of document.querySelectorAll<HTMLElement>("[data-i18n-title]")) {
+    const key = el.dataset["i18nTitle"];
+    if (key) {
+      el.title = t(key);
+    }
+  }
+  for (const el of document.querySelectorAll<HTMLElement>("[data-i18n-aria]")) {
+    const key = el.dataset["i18nAria"];
+    if (key) {
+      el.setAttribute("aria-label", t(key));
+    }
+  }
 
   if (latestSession) {
     updateAuthShell(latestSession);
+    if (!latestSession.authenticated) {
+      getRequiredElement<HTMLElement>("service-meta").textContent = t("msg.loggedOut");
+    }
   }
   if (latestStatus) {
     updateKpis(latestStatus);
@@ -681,7 +787,7 @@ function matchesSourceFilter(item: UnifiedSourceItem): boolean {
   if (activeFilter === "keyless" && item.keyMeta) {
     return false;
   }
-  if (activeFilter === "paid" && !item.infoMeta?.paid) {
+  if (activeFilter === "paid" && !(item.status.paid || item.infoMeta?.paid)) {
     return false;
   }
   if (searchQuery) {
@@ -750,6 +856,12 @@ function renderSourcesGrid(): void {
 
     titleRow.appendChild(nameEl);
     titleRow.appendChild(statusBadge);
+    if (item.status.paid || item.infoMeta?.paid) {
+      const paidBadge = document.createElement("span");
+      paidBadge.className = "badge badge-paid";
+      paidBadge.textContent = t("source.paidTag");
+      titleRow.appendChild(paidBadge);
+    }
 
     const capTags = document.createElement("div");
     capTags.className = "cap-tags";
@@ -773,7 +885,7 @@ function renderSourcesGrid(): void {
       infoBtn.type = "button";
       infoBtn.className = "info-trigger";
       infoBtn.textContent = "i";
-      infoBtn.setAttribute("aria-label", `${info.title} info`);
+      infoBtn.setAttribute("aria-label", currentLang === "zh" ? `查看 ${info.title} 说明` : `${info.title} info`);
 
       const popover = document.createElement("div");
       popover.className = "source-popover";
@@ -835,7 +947,7 @@ function renderSourcesGrid(): void {
 
         if (toggle.from_env) {
           stateBadge.className = "badge badge-warn";
-          stateBadge.textContent = toggle.toggle_enabled ? "Env · On" : "Env · Off";
+          stateBadge.textContent = toggle.toggle_enabled ? t("source.envOn") : t("source.envOff");
         } else if (pendingToggleChanges.has(toggle.key)) {
           stateBadge.className = "badge badge-warn";
           stateBadge.textContent = t("source.pending");
@@ -844,7 +956,7 @@ function renderSourcesGrid(): void {
           stateBadge.textContent = t("source.off");
         } else if (toggle.requires_key && !toggle.configured && !toggle.active) {
           stateBadge.className = "badge badge-warn";
-          stateBadge.textContent = toggle.id === "openverse" ? "Anon" : t("source.missingKey");
+          stateBadge.textContent = toggle.id === "openverse" ? t("source.anon") : t("source.missingKey");
         } else {
           stateBadge.className = "badge badge-ok";
           stateBadge.textContent = t("source.active");
@@ -890,7 +1002,7 @@ function renderSourcesGrid(): void {
       keyLabel.textContent = keyMeta.label;
 
       const keyState = document.createElement("span");
-      keyState.textContent = item.status.masked;
+      keyState.textContent = formatKeyState(item);
 
       keyHead.appendChild(keyLabel);
       keyHead.appendChild(keyState);
@@ -959,7 +1071,7 @@ function renderSourcesGrid(): void {
     const cached = probeCache.get(item.id);
     if (cached) {
       probeOutput.className = `probe-result ${cached.ok ? "probe-ok" : "probe-err"}`;
-      probeOutput.textContent = cached.text;
+      probeOutput.textContent = formatProbeEntry(cached);
     } else {
       probeOutput.className = "probe-result";
       probeOutput.textContent = "";
@@ -1023,7 +1135,7 @@ function formatExpiry(expiresAt: number): string {
     const mins = Math.ceil(remaining / 60);
     return currentLang === "zh" ? `约 ${mins} 分钟` : `~${mins}m left`;
   }
-  return new Date(expiresAt * 1000).toLocaleString();
+  return new Date(expiresAt * 1000).toLocaleString(currentLang === "zh" ? "zh-CN" : "en-US");
 }
 
 function renderBlacklistTable(entries: readonly BlacklistEntry[]): void {
@@ -1093,24 +1205,31 @@ async function runProbe(source: string, button: HTMLButtonElement, output: HTMLS
       body: JSON.stringify({ source })
     });
     if (res.ok && res.data.ok) {
-      const text =
-        currentLang === "zh"
-          ? `正常 · ${res.data.results ?? 0} 条 · ${res.data.latency_ms ?? 0}ms`
-          : `OK · ${res.data.results ?? 0} items · ${res.data.latency_ms ?? 0}ms`;
-      probeCache.set(source, { ok: true, text });
+      const entry: ProbeCacheEntry = {
+        ok: true,
+        results: res.data.results ?? 0,
+        latencyMs: res.data.latency_ms ?? 0
+      };
+      probeCache.set(source, entry);
       output.className = "probe-result probe-ok";
-      output.textContent = text;
+      output.textContent = formatProbeEntry(entry);
     } else {
-      const text = res.data.error ?? `HTTP ${res.status}`;
-      probeCache.set(source, { ok: false, text });
+      const entry: ProbeCacheEntry = {
+        ok: false,
+        error: res.data.error ?? `HTTP ${res.status}`
+      };
+      probeCache.set(source, entry);
       output.className = "probe-result probe-err";
-      output.textContent = text;
+      output.textContent = formatProbeEntry(entry);
     }
   } catch (err: unknown) {
-    const text = err instanceof Error ? err.message : "Request failed";
-    probeCache.set(source, { ok: false, text });
+    const entry: ProbeCacheEntry = {
+      ok: false,
+      error: err instanceof Error ? err.message : undefined
+    };
+    probeCache.set(source, entry);
     output.className = "probe-result probe-err";
-    output.textContent = text;
+    output.textContent = formatProbeEntry(entry);
   } finally {
     button.disabled = false;
   }
@@ -1170,13 +1289,13 @@ function populateAccountAndSystemPanel(data: StatusResponse, session: SessionRes
 
   getRequiredElement<HTMLElement>("sys-service").textContent = data.service;
   getRequiredElement<HTMLElement>("sys-version").textContent = `v${data.version}`;
-  getRequiredElement<HTMLElement>("sys-auth-mode").textContent = session?.auth_mode ?? "-";
+  getRequiredElement<HTMLElement>("sys-auth-mode").textContent = session?.auth_mode === "password" ? t("sys.authModePassword") : (session?.auth_mode ?? "-");
   getRequiredElement<HTMLElement>("sys-client-ip").textContent = data.security.client_ip;
   getRequiredElement<HTMLButtonElement>("sys-logout-btn").hidden = !data.admin_account.configured;
 
   if (data.admin_account.from_env) {
     modeBadge.className = "badge badge-warn";
-    modeBadge.textContent = "Env";
+    modeBadge.textContent = t("sys.envManaged");
     hint.textContent =
       currentLang === "zh"
         ? `当前管理员账号（${data.admin_account.username ?? ""}）由环境变量托管，请在部署配置中修改。`
@@ -1244,7 +1363,7 @@ async function loadStatus(): Promise<void> {
     });
     if (!sessRes.ok) {
       serviceMeta.textContent = `(${sessRes.status})`;
-      setBanner(banner, sessRes.data.error ?? "Access denied", "err");
+      setBanner(banner, sessRes.data.error ?? t("msg.accessDenied"), "err");
       getRequiredElement<HTMLElement>("auth-gate").hidden = false;
       getRequiredElement<HTMLElement>("main-panels").hidden = true;
       getRequiredElement<HTMLElement>("tab-nav").hidden = true;
@@ -1264,7 +1383,7 @@ async function loadStatus(): Promise<void> {
     });
     if (!res.ok) {
       serviceMeta.textContent = `HTTP ${res.status}`;
-      setGlobalBanner(res.data.error ?? "Failed to load status", "err");
+      setGlobalBanner(res.data.error ?? t("msg.loadFailed"), "err");
       return;
     }
 
@@ -1281,8 +1400,8 @@ async function loadStatus(): Promise<void> {
     setGlobalBanner("", "none");
     setBanner(banner, "", "neutral");
   } catch (err: unknown) {
-    serviceMeta.textContent = "Offline";
-    setBanner(banner, err instanceof Error ? err.message : "Connection failed", "err");
+    serviceMeta.textContent = t("msg.offline");
+    setBanner(banner, err instanceof Error ? err.message : t("msg.connFailed"), "err");
   }
 }
 
@@ -1319,7 +1438,7 @@ async function saveConfigPayload(
     await loadStatus();
     return true;
   } catch (err: unknown) {
-    const errText = err instanceof Error ? err.message : "Request failed";
+    const errText = err instanceof Error ? err.message : t("msg.reqFailed");
     if (msgEl.classList.contains("probe-result")) {
       msgEl.className = "probe-result probe-err";
       msgEl.textContent = errText;
@@ -1356,7 +1475,7 @@ async function removeBlacklistIp(ip: string): Promise<void> {
     setBanner(msgEl, currentLang === "zh" ? `已解封 ${ip}` : `Unbanned ${ip}`, "ok");
     await loadStatus();
   } catch (err: unknown) {
-    setBanner(msgEl, err instanceof Error ? err.message : "Request failed", "err");
+    setBanner(msgEl, err instanceof Error ? err.message : t("msg.reqFailed"), "err");
   }
 }
 
@@ -1452,7 +1571,7 @@ function init(): void {
         getRequiredElement<HTMLInputElement>("login-password").value = "";
         await loadStatus();
       } catch (err: unknown) {
-        setBanner(banner, err instanceof Error ? err.message : "Request failed", "err");
+        setBanner(banner, err instanceof Error ? err.message : t("msg.reqFailed"), "err");
       } finally {
         btn.disabled = false;
       }
@@ -1480,7 +1599,7 @@ function init(): void {
         getRequiredElement<HTMLInputElement>("setup-password").value = "";
         await loadStatus();
       } catch (err: unknown) {
-        setBanner(banner, err instanceof Error ? err.message : "Request failed", "err");
+        setBanner(banner, err instanceof Error ? err.message : t("msg.reqFailed"), "err");
       } finally {
         btn.disabled = false;
       }
@@ -1549,7 +1668,7 @@ function init(): void {
       updates["oauth_client_secret"] = oauthSecretField.value.trim();
     }
     if (Object.keys(updates).length === 0) {
-      setBanner(getRequiredElement<HTMLElement>("auth-save-msg"), "Managed by env", "warn");
+      setBanner(getRequiredElement<HTMLElement>("auth-save-msg"), t("msg.managedByEnv"), "warn");
       return;
     }
     void saveMcpAuthConfig(updates);
@@ -1557,7 +1676,7 @@ function init(): void {
 
   getRequiredElement<HTMLButtonElement>("clear-oauth-btn").addEventListener("click", () => {
     if (oauthIdField.readOnly || oauthSecretField.readOnly) {
-      setBanner(getRequiredElement<HTMLElement>("auth-save-msg"), "Managed by env", "warn");
+      setBanner(getRequiredElement<HTMLElement>("auth-save-msg"), t("msg.managedByEnv"), "warn");
       return;
     }
     oauthIdField.value = "";
@@ -1619,7 +1738,7 @@ function init(): void {
         setBanner(msgEl, currentLang === "zh" ? `已加入黑名单：${ip}` : `Added ${ip}`, "ok");
         await loadStatus();
       } catch (err: unknown) {
-        setBanner(msgEl, err instanceof Error ? err.message : "Request failed", "err");
+        setBanner(msgEl, err instanceof Error ? err.message : t("msg.reqFailed"), "err");
       } finally {
         btn.disabled = false;
       }
@@ -1648,7 +1767,7 @@ function init(): void {
         setBanner(msgEl, currentLang === "zh" ? `已更新管理员账号 ${username}` : `Updated admin ${username}`, "ok");
         await loadStatus();
       } catch (err: unknown) {
-        setBanner(msgEl, err instanceof Error ? err.message : "Request failed", "err");
+        setBanner(msgEl, err instanceof Error ? err.message : t("msg.reqFailed"), "err");
       } finally {
         btn.disabled = false;
       }
