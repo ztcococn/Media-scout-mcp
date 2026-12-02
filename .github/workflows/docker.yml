@@ -1,15 +1,23 @@
-name: Build and Deploy to Cloudflare
+name: Build and Deploy Docker Image
 
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+  packages: write
+
 concurrency:
-  group: cf-deploy-${{ github.ref }}
+  group: docker-deploy-${{ github.ref }}
   cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
 
 jobs:
   verify:
-    name: Lint, Typecheck & Build
+    name: Lint, Typecheck & Bundle Docker Server
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -30,154 +38,177 @@ jobs:
       - name: Run TypeScript typecheck
         run: npm run typecheck
 
-      - name: Dry-run Worker & Pages build
-        run: |
-          npm run build
-          npx wrangler pages functions build --cwd pages --outdir ../dist/pages-functions --compatibility-date 2026-11-01
+      - name: Build Docker Node/Pages bundle
+        run: npm run build:docker
 
-  deploy:
-    name: Deploy Worker, D1 & Pages
+  docker:
+    name: Build, Smoke-Test & Push Image
     needs: verify
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      CF_D1_DATABASE_ID: ${{ secrets.CF_D1_DATABASE_ID }}
-      ADMIN_USER: ${{ secrets.ADMIN_USER }}
-      ADMIN_PASS: ${{ secrets.ADMIN_PASS }}
-      APP_SECRET: ${{ secrets.APP_SECRET }}
-      MCP_AUTH_TOKEN: ${{ secrets.MCP_AUTH_TOKEN }}
-      OAUTH_CLIENT_ID: ${{ secrets.OAUTH_CLIENT_ID }}
-      OAUTH_CLIENT_SECRET: ${{ secrets.OAUTH_CLIENT_SECRET }}
-      OAUTH_REDIRECT_ALLOWLIST: ${{ secrets.OAUTH_REDIRECT_ALLOWLIST }}
-      PUBLIC_MCP_URL: ${{ secrets.PUBLIC_MCP_URL }}
-      ADMIN_ORIGIN: ${{ secrets.ADMIN_ORIGIN }}
-      PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
-      PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
-      UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
-      OPENVERSE_API_KEY: ${{ secrets.OPENVERSE_API_KEY }}
-      COVERR_API_KEY: ${{ secrets.COVERR_API_KEY }}
+    outputs:
+      image_ref: ${{ steps.meta.outputs.tags }}
+      primary_image: ${{ steps.targets.outputs.primary_image }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
         with:
-          node-version: "24"
-          cache: npm
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable={{is_default_branch}}
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Build single-arch image for container smoke test
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: media-scout-mcp:ci-smoke
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
-      - name: Validate Cloudflare credentials
+      - name: Smoke-test Docker container endpoints
         run: |
-          if [ -z "${CLOUDFLARE_API_TOKEN}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID}" ]; then
-            echo "::error::Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID in GitHub Secrets."
-            exit 1
+          DATA_DIR="$(mktemp -d)"
+          chmod 0777 "${DATA_DIR}"
+          trap 'docker rm -f media-scout-smoke >/dev/null 2>&1 || true; rm -rf "${DATA_DIR}"' EXIT
+          docker run -d --name media-scout-smoke \
+            -p 18000:8000 \
+            -e MCP_AUTH_TOKEN=ci-smoke-token \
+            -v "${DATA_DIR}:/app/data" \
+            media-scout-mcp:ci-smoke
+
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:18000/health >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+
+          curl -fsS http://127.0.0.1:18000/health | grep -q '"status":"ok"'
+          curl -fsS http://127.0.0.1:18000/admin | grep -qi "media-scout"
+          curl -fsS -X POST http://127.0.0.1:18000/mcp \
+            -H "Content-Type: application/json" \
+            -H "Accept: application/json, text/event-stream" \
+            -H "Authorization: Bearer ci-smoke-token" \
+            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q "search_images"
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub (optional)
+        if: github.event_name != 'pull_request' && secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != ''
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Compute normalized image tags
+        id: targets
+        if: github.event_name != 'pull_request'
+        env:
+          BASE_TAGS: ${{ steps.meta.outputs.tags }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_REPO: ${{ secrets.DOCKERHUB_REPO }}
+        run: |
+          LOWER_REPO="$(printf '%s' "${IMAGE_NAME}" | tr '[:upper:]' '[:lower:]')"
+          echo "primary_image=${REGISTRY}/${LOWER_REPO}:latest" >> "${GITHUB_OUTPUT}"
+          TAGS="${BASE_TAGS}"
+          if [ -n "${DOCKERHUB_USERNAME}" ]; then
+            REPO="${DOCKERHUB_REPO:-media-scout-mcp}"
+            LOWER_USER="$(printf '%s' "${DOCKERHUB_USERNAME}" | tr '[:upper:]' '[:lower:]')"
+            HUB_PREFIX="docker.io/${LOWER_USER}/${REPO}"
+            EXTRA="$(printf '%s\n' "${BASE_TAGS}" | sed "s#^${REGISTRY}/${LOWER_REPO}#${HUB_PREFIX}#")"
+            TAGS="${TAGS}"$'\n'"${EXTRA}"
+          fi
+          {
+            echo "tags<<EOF"
+            printf '%s\n' "${TAGS}"
+            echo "EOF"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Build and push multi-arch Docker image
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.targets.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy via SSH Docker Compose (optional)
+    needs: docker
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+      DOCKER_IMAGE: ${{ needs.docker.outputs.primary_image }}
+      GHCR_ACTOR: ${{ github.actor }}
+      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check optional SSH deploy secrets
+        id: check
+        run: |
+          if [ -z "${DEPLOY_HOST}" ] || [ -z "${DEPLOY_USER}" ] || [ -z "${DEPLOY_SSH_KEY}" ]; then
+            echo "enabled=false" >> "${GITHUB_OUTPUT}"
+            echo "DEPLOY_HOST / DEPLOY_USER / DEPLOY_SSH_KEY not set; image pushed to registry, skipping SSH deploy."
+          else
+            echo "enabled=true" >> "${GITHUB_OUTPUT}"
           fi
 
-      - name: Resolve D1 database_id and apply migrations
+      - name: Checkout repository
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+
+      - name: Sync compose and restart container on remote host
+        if: steps.check.outputs.enabled == 'true'
         run: |
-          node -e '
-            const fs = require("node:fs");
-            const { execFileSync } = require("node:child_process");
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "${DEPLOY_SSH_KEY}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
 
-            const DB_NAME = "media-scout-db";
-            const PLACEHOLDER = "00000000-0000-0000-0000-000000000000";
-            let cfg = fs.readFileSync("wrangler.jsonc", "utf8");
-            let dbId = (process.env.CF_D1_DATABASE_ID || "").trim();
+          SSH_PORT="${DEPLOY_PORT:-22}"
+          TARGET_DIR="${DEPLOY_PATH:-/opt/media-scout-mcp}"
 
-            if (!dbId) {
-              const match = /"database_id"\s*:\s*"([^"]+)"/.exec(cfg);
-              if (match && match[1] && match[1] !== PLACEHOLDER) {
-                dbId = match[1];
-              }
-            }
+          ssh -i ~/.ssh/deploy_key -p "${SSH_PORT}" -o StrictHostKeyChecking=accept-new \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" "mkdir -p '${TARGET_DIR}/data' && touch '${TARGET_DIR}/.env'"
 
-            if (!dbId) {
-              const listJson = execFileSync("npx", ["wrangler", "d1", "list", "--json"], { encoding: "utf8" });
-              const dbs = JSON.parse(listJson);
-              const found = Array.isArray(dbs) ? dbs.find((d) => d && d.name === DB_NAME) : null;
-              if (found && found.uuid) {
-                dbId = found.uuid;
-              } else {
-                execFileSync("npx", ["wrangler", "d1", "create", DB_NAME], { stdio: "inherit" });
-                const createdJson = execFileSync("npx", ["wrangler", "d1", "list", "--json"], { encoding: "utf8" });
-                const createdList = JSON.parse(createdJson);
-                const created = Array.isArray(createdList) ? createdList.find((d) => d && d.name === DB_NAME) : null;
-                if (!created || !created.uuid) {
-                  throw new Error("Failed to resolve D1 database UUID after creation");
-                }
-                dbId = created.uuid;
-              }
-            }
+          scp -i ~/.ssh/deploy_key -P "${SSH_PORT}" -o StrictHostKeyChecking=accept-new \
+            docker-compose.yml "${DEPLOY_USER}@${DEPLOY_HOST}:${TARGET_DIR}/docker-compose.yml"
 
-            cfg = cfg.replace(/"database_id"\s*:\s*"[^"]+"/, `"database_id": "${dbId}"`);
-            fs.writeFileSync("wrangler.jsonc", cfg, "utf8");
-            console.log(`Using D1 database ${DB_NAME} (${dbId})`);
-          '
-          npx wrangler d1 migrations apply media-scout-db --remote -y
+          printf '%s' "${GHCR_TOKEN}" | ssh -i ~/.ssh/deploy_key -p "${SSH_PORT}" -o StrictHostKeyChecking=accept-new \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" "docker login ghcr.io -u '${GHCR_ACTOR}' --password-stdin >/dev/null"
 
-      - name: Deploy Worker
-        run: npm run deploy:worker
-
-      - name: Sync non-empty Worker secrets
-        run: |
-          node -e '
-            const { execFileSync } = require("node:child_process");
-            const secretKeys = [
-              "ADMIN_USER",
-              "ADMIN_PASS",
-              "APP_SECRET",
-              "MCP_AUTH_TOKEN",
-              "OAUTH_CLIENT_ID",
-              "OAUTH_CLIENT_SECRET",
-              "OAUTH_REDIRECT_ALLOWLIST",
-              "PUBLIC_MCP_URL",
-              "ADMIN_ORIGIN",
-              "PEXELS_API_KEY",
-              "PIXABAY_API_KEY",
-              "UNSPLASH_ACCESS_KEY",
-              "OPENVERSE_API_KEY",
-              "COVERR_API_KEY"
-            ];
-            const payload = {};
-            for (const key of secretKeys) {
-              const val = (process.env[key] || "").trim();
-              if (val) {
-                payload[key] = val;
-              }
-            }
-            const names = Object.keys(payload);
-            if (names.length === 0) {
-              console.log("No optional Worker secrets set in GitHub Secrets; skipping secret bulk.");
-              process.exit(0);
-            }
-            console.log("Syncing Worker secrets:", names.join(", "));
-            execFileSync("npx", ["wrangler", "secret", "bulk"], {
-              input: JSON.stringify(payload),
-              stdio: ["pipe", "inherit", "inherit"]
-            });
-          '
-
-      - name: Ensure Pages project exists and deploy Pages
-        run: |
-          node -e '
-            const { execFileSync } = require("node:child_process");
-            const PROJECT = "media-scout-admin";
-            const out = execFileSync("npx", ["wrangler", "pages", "project", "list", "--json"], { encoding: "utf8" });
-            const projects = JSON.parse(out);
-            const exists = Array.isArray(projects) && projects.some(
-              (p) => p && (p.name === PROJECT || p["Project Name"] === PROJECT)
-            );
-            if (!exists) {
-              execFileSync(
-                "npx",
-                ["wrangler", "pages", "project", "create", PROJECT, "--production-branch=main"],
-                { stdio: "inherit" }
-              );
-            }
-          '
-          npm run deploy:pages
+          ssh -i ~/.ssh/deploy_key -p "${SSH_PORT}" -o StrictHostKeyChecking=accept-new \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            "cd '${TARGET_DIR}' && DOCKER_IMAGE='${DOCKER_IMAGE}' docker compose pull && DOCKER_IMAGE='${DOCKER_IMAGE}' docker compose up -d && docker image prune -f >/dev/null"
