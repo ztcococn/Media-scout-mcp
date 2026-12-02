@@ -22,7 +22,7 @@ export const metImagePlugin: ImagePlugin = {
     _imageType: ImageType,
     limit: number
   ): Promise<ImageResult[]> {
-    const fetchIds = Math.min(20, Math.max(limit * 2, 8));
+    const fetchIds = Math.min(6, Math.max(limit * 2, 4));
     const searchData = await ctx.getJsonRecord(API_ROOT, {
       params: {
         q: query,
