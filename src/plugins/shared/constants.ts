@@ -16,3 +16,22 @@ export function pexelsHeaders(apiKey: string): Record<string, string> {
 
 export const PIXABAY_LICENSE_LABEL =
   "Pixabay Content License — free for commercial use, no attribution required";
+
+export const FREESOUND_API_ROOT = "https://freesound.org/apiv2";
+export const JAMENDO_API_ROOT = "https://api.jamendo.com/v3.0";
+
+export const FREEPIK_API_ROOT = "https://api.freepik.com/v1";
+export const FREEPIK_LICENSE_LABEL =
+  "Freepik Commercial API License — pay-as-you-go API; call the download endpoint before production use";
+
+export function freepikHeaders(apiKey: string): Record<string, string> {
+  return { "x-freepik-api-key": apiKey, Accept: "application/json" };
+}
+
+export const SHUTTERSTOCK_API_ROOT = "https://api.shutterstock.com/v2";
+export const SHUTTERSTOCK_LICENSE_LABEL =
+  "Shutterstock Commercial License — paid API subscription / licensing pack required for watermark-free downloads";
+
+export function shutterstockHeaders(apiToken: string): Record<string, string> {
+  return { Authorization: `Bearer ${apiToken}`, Accept: "application/json" };
+}

@@ -18,6 +18,8 @@ export const PLUGIN_TOGGLE_KEYS = [
   "enable_images_nasa",
   "enable_images_iconify",
   "enable_images_cleveland",
+  "enable_images_freepik",
+  "enable_images_shutterstock",
   "enable_videos_pexels",
   "enable_videos_pixabay",
   "enable_videos_coverr",
@@ -25,10 +27,14 @@ export const PLUGIN_TOGGLE_KEYS = [
   "enable_videos_nasa",
   "enable_videos_archive",
   "enable_videos_mixkit",
+  "enable_videos_shutterstock",
   "enable_audio_openverse",
   "enable_audio_coverr",
   "enable_audio_mixkit",
-  "enable_audio_wikimedia"
+  "enable_audio_wikimedia",
+  "enable_audio_freesound",
+  "enable_audio_jamendo",
+  "enable_audio_shutterstock"
 ] as const;
 
 export type PluginToggleKey = (typeof PLUGIN_TOGGLE_KEYS)[number];
@@ -50,6 +56,10 @@ export const CONFIGURABLE_KEYS = [
   "unsplash_access_key",
   "openverse_api_key",
   "coverr_api_key",
+  "freesound_api_key",
+  "jamendo_client_id",
+  "freepik_api_key",
+  "shutterstock_api_token",
   "enable_openverse",
   "mcp_auth_token",
   "oauth_client_id",
@@ -90,6 +100,8 @@ export const PLUGIN_TOGGLE_SPECS: readonly PluginToggleSpec[] = [
   { key: "enable_images_pexels", category: "images", sourceId: "pexels", catEnvKey: "ENABLE_IMAGES_PEXELS", defaultEnabled: true },
   { key: "enable_images_pixabay", category: "images", sourceId: "pixabay", catEnvKey: "ENABLE_IMAGES_PIXABAY", defaultEnabled: true },
   { key: "enable_images_unsplash", category: "images", sourceId: "unsplash", catEnvKey: "ENABLE_IMAGES_UNSPLASH", defaultEnabled: true },
+  { key: "enable_images_freepik", category: "images", sourceId: "freepik", catEnvKey: "ENABLE_IMAGES_FREEPIK", defaultEnabled: true },
+  { key: "enable_images_shutterstock", category: "images", sourceId: "shutterstock", catEnvKey: "ENABLE_IMAGES_SHUTTERSTOCK", defaultEnabled: true },
   {
     key: "enable_images_openverse",
     category: "images",
@@ -141,6 +153,7 @@ export const PLUGIN_TOGGLE_SPECS: readonly PluginToggleSpec[] = [
   { key: "enable_videos_pexels", category: "videos", sourceId: "pexels", catEnvKey: "ENABLE_VIDEOS_PEXELS", defaultEnabled: true },
   { key: "enable_videos_pixabay", category: "videos", sourceId: "pixabay", catEnvKey: "ENABLE_VIDEOS_PIXABAY", defaultEnabled: true },
   { key: "enable_videos_coverr", category: "videos", sourceId: "coverr", catEnvKey: "ENABLE_VIDEOS_COVERR", defaultEnabled: true },
+  { key: "enable_videos_shutterstock", category: "videos", sourceId: "shutterstock", catEnvKey: "ENABLE_VIDEOS_SHUTTERSTOCK", defaultEnabled: true },
   {
     key: "enable_videos_wikimedia",
     category: "videos",
@@ -175,6 +188,9 @@ export const PLUGIN_TOGGLE_SPECS: readonly PluginToggleSpec[] = [
   },
   { key: "enable_audio_openverse", category: "audio", sourceId: "openverse", catEnvKey: "ENABLE_AUDIO_OPENVERSE", defaultEnabled: true },
   { key: "enable_audio_coverr", category: "audio", sourceId: "coverr", catEnvKey: "ENABLE_AUDIO_COVERR", defaultEnabled: true },
+  { key: "enable_audio_freesound", category: "audio", sourceId: "freesound", catEnvKey: "ENABLE_AUDIO_FREESOUND", defaultEnabled: true },
+  { key: "enable_audio_jamendo", category: "audio", sourceId: "jamendo", catEnvKey: "ENABLE_AUDIO_JAMENDO", defaultEnabled: true },
+  { key: "enable_audio_shutterstock", category: "audio", sourceId: "shutterstock", catEnvKey: "ENABLE_AUDIO_SHUTTERSTOCK", defaultEnabled: true },
   {
     key: "enable_audio_mixkit",
     category: "audio",
@@ -209,6 +225,10 @@ export interface Settings {
   openverseApiKey: string;
   enableOpenverse: boolean;
   coverrApiKey: string;
+  freesoundApiKey: string;
+  jamendoClientId: string;
+  freepikApiKey: string;
+  shutterstockApiToken: string;
   enableWikimedia: boolean;
   enableCnSearch: boolean;
   enableMixkit: boolean;
@@ -441,6 +461,10 @@ export function buildSettings(env: Env, d1Config: Readonly<Record<string, string
     openverseApiKey,
     enableOpenverse,
     coverrApiKey: pickKey(env.COVERR_API_KEY, d1Config["coverr_api_key"]),
+    freesoundApiKey: pickKey(env.FREESOUND_API_KEY, d1Config["freesound_api_key"]),
+    jamendoClientId: pickKey(env.JAMENDO_CLIENT_ID, d1Config["jamendo_client_id"]),
+    freepikApiKey: pickKey(env.FREEPIK_API_KEY, d1Config["freepik_api_key"]),
+    shutterstockApiToken: pickKey(env.SHUTTERSTOCK_API_TOKEN, d1Config["shutterstock_api_token"]),
     enableWikimedia: parseBool(env.ENABLE_WIKIMEDIA, true),
     enableCnSearch: parseBool(env.ENABLE_CN_SEARCH, true),
     enableMixkit: parseBool(env.ENABLE_MIXKIT, true),

@@ -30,6 +30,7 @@ export interface PluginDescriptor<TCategory extends PluginCategory = PluginCateg
   readonly category: TCategory;
   readonly aliases?: readonly string[] | undefined;
   readonly requiresKey?: boolean | undefined;
+  readonly paid?: boolean | undefined;
   readonly keyValue?: ((settings: Settings) => string) | undefined;
   readonly isEnabled: (settings: Settings) => boolean;
   readonly disabledReason: string;

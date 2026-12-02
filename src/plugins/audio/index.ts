@@ -1,7 +1,10 @@
 import type { AudioPlugin } from "../types.js";
 import { coverrAudioPlugin } from "./coverr.js";
+import { freesoundAudioPlugin } from "./freesound.js";
+import { jamendoAudioPlugin } from "./jamendo.js";
 import { mixkitAudioPlugin } from "./mixkit.js";
 import { openverseAudioPlugin } from "./openverse.js";
+import { shutterstockAudioPlugin } from "./shutterstock.js";
 import { wikimediaAudioPlugin } from "./wikimedia.js";
 
 /**
@@ -12,6 +15,9 @@ import { wikimediaAudioPlugin } from "./wikimedia.js";
 export const AUDIO_PLUGINS: readonly AudioPlugin[] = [
   openverseAudioPlugin,
   coverrAudioPlugin,
+  freesoundAudioPlugin,
+  jamendoAudioPlugin,
+  shutterstockAudioPlugin,
   mixkitAudioPlugin,
   wikimediaAudioPlugin
 ];

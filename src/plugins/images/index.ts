@@ -1,11 +1,13 @@
 import type { ImagePlugin } from "../types.js";
 import { clevelandImagePlugin } from "./cleveland.js";
 import { cnWebImagePlugin } from "./cn_web.js";
+import { freepikImagePlugin } from "./freepik.js";
 import { iconifyImagePlugin } from "./iconify.js";
 import { nasaImagePlugin } from "./nasa.js";
 import { openverseImagePlugin } from "./openverse.js";
 import { pexelsImagePlugin } from "./pexels.js";
 import { pixabayImagePlugin } from "./pixabay.js";
+import { shutterstockImagePlugin } from "./shutterstock.js";
 import { unsplashImagePlugin } from "./unsplash.js";
 import { wikimediaImagePlugin } from "./wikimedia.js";
 
@@ -19,6 +21,8 @@ export const IMAGE_PLUGINS: readonly ImagePlugin[] = [
   pixabayImagePlugin,
   unsplashImagePlugin,
   openverseImagePlugin,
+  freepikImagePlugin,
+  shutterstockImagePlugin,
   wikimediaImagePlugin,
   cnWebImagePlugin,
   nasaImagePlugin,

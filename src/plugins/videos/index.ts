@@ -5,6 +5,7 @@ import { mixkitVideoPlugin } from "./mixkit.js";
 import { nasaVideoPlugin } from "./nasa.js";
 import { pexelsVideoPlugin } from "./pexels.js";
 import { pixabayVideoPlugin } from "./pixabay.js";
+import { shutterstockVideoPlugin } from "./shutterstock.js";
 import { wikimediaVideoPlugin } from "./wikimedia.js";
 
 /**
@@ -16,6 +17,7 @@ export const VIDEO_PLUGINS: readonly VideoPlugin[] = [
   pexelsVideoPlugin,
   pixabayVideoPlugin,
   coverrVideoPlugin,
+  shutterstockVideoPlugin,
   wikimediaVideoPlugin,
   nasaVideoPlugin,
   archiveVideoPlugin,

@@ -30,6 +30,51 @@ function toPlainRecord(row: unknown): Record<string, unknown> {
   return { ...row };
 }
 
+function normalizePositionalSql(
+  sql: string,
+  params: readonly SQLInputValue[]
+): { sql: string; params: SQLInputValue[] } {
+  if (!/\?\d+/.test(sql)) {
+    return { sql, params: [...params] };
+  }
+  const remapped: SQLInputValue[] = [];
+  let inSingleQuote = false;
+  let out = "";
+  for (let i = 0; i < sql.length; i += 1) {
+    const ch = sql[i] ?? "";
+    if (ch === "'") {
+      out += ch;
+      if (inSingleQuote && sql[i + 1] === "'") {
+        out += "'";
+        i += 1;
+      } else {
+        inSingleQuote = !inSingleQuote;
+      }
+      continue;
+    }
+    if (!inSingleQuote && ch === "?") {
+      let j = i + 1;
+      while (j < sql.length) {
+        const digit = sql[j] ?? "";
+        if (digit >= "0" && digit <= "9") {
+          j += 1;
+        } else {
+          break;
+        }
+      }
+      if (j > i + 1) {
+        const idx = Number.parseInt(sql.slice(i + 1, j), 10) - 1;
+        out += "?";
+        remapped.push(params[idx] ?? null);
+        i = j - 1;
+        continue;
+      }
+    }
+    out += ch;
+  }
+  return { sql: out, params: remapped };
+}
+
 class SqliteD1PreparedStatement implements D1PreparedStatement {
   private readonly db: DatabaseSync;
   private readonly sql: string;
@@ -46,8 +91,9 @@ class SqliteD1PreparedStatement implements D1PreparedStatement {
   }
 
   first<T = unknown>(colName?: string): Promise<T | null> {
-    const stmt = this.db.prepare(this.sql);
-    const raw = stmt.get(...this.params);
+    const norm = normalizePositionalSql(this.sql, this.params);
+    const stmt = this.db.prepare(norm.sql);
+    const raw = stmt.get(...norm.params);
     if (!raw) {
       return Promise.resolve(null);
     }
@@ -62,8 +108,9 @@ class SqliteD1PreparedStatement implements D1PreparedStatement {
 
   all<T = Record<string, unknown>>(): Promise<D1Result<T>> {
     const started = performance.now();
-    const stmt = this.db.prepare(this.sql);
-    const rows = stmt.all(...this.params).map(toPlainRecord);
+    const norm = normalizePositionalSql(this.sql, this.params);
+    const stmt = this.db.prepare(norm.sql);
+    const rows = stmt.all(...norm.params).map(toPlainRecord);
     const results: unknown = rows;
     return Promise.resolve({
       results: results as T[],
@@ -82,8 +129,9 @@ class SqliteD1PreparedStatement implements D1PreparedStatement {
 
   run<T = Record<string, unknown>>(): Promise<D1Result<T>> {
     const started = performance.now();
-    const stmt = this.db.prepare(this.sql);
-    const info = stmt.run(...this.params);
+    const norm = normalizePositionalSql(this.sql, this.params);
+    const stmt = this.db.prepare(norm.sql);
+    const info = stmt.run(...norm.params);
     const changes = Number(info.changes ?? 0);
     return Promise.resolve({
       results: [],
@@ -103,8 +151,9 @@ class SqliteD1PreparedStatement implements D1PreparedStatement {
   raw<T = unknown[]>(options: { columnNames: true }): Promise<[string[], ...T[]]>;
   raw<T = unknown[]>(options?: { columnNames?: false }): Promise<T[]>;
   raw<T = unknown[]>(options?: { columnNames?: boolean }): Promise<T[] | [string[], ...T[]]> {
-    const stmt = this.db.prepare(this.sql);
-    const rows = stmt.all(...this.params).map(toPlainRecord);
+    const norm = normalizePositionalSql(this.sql, this.params);
+    const stmt = this.db.prepare(norm.sql);
+    const rows = stmt.all(...norm.params).map(toPlainRecord);
     const firstRow = rows[0];
     const columns = firstRow ? Object.keys(firstRow) : [];
     const matrix: unknown = rows.map((r) => columns.map((c) => r[c]));

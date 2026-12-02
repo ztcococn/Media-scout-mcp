@@ -24,6 +24,8 @@ export type Capability = PluginCategory;
 export interface SourceStatusEntry {
   enabled: boolean;
   configured: boolean;
+  paid: boolean;
+  key_last4?: string | undefined;
   reason: string;
   masked: string;
   capabilities: PluginCategory[];
@@ -96,16 +98,20 @@ export function sourceStatus(settings: Settings): Record<string, SourceStatusEnt
     const keyVal = plugin.keyValue ? plugin.keyValue(settings) : "";
     const requiresKey = Boolean(plugin.requiresKey);
     const configured = requiresKey ? Boolean(keyVal) : active;
-    const masked = keyVal
-      ? `已配置 (****${keyVal.slice(-4)})`
+    const keyLast4 = keyVal ? keyVal.slice(-4) : undefined;
+    const paid = Boolean(plugin.paid);
+    const masked = keyLast4
+      ? `Configured (****${keyLast4})`
       : requiresKey
         ? plugin.disabledReason
-        : "无需 Key";
+        : "No key required";
 
     if (!existing) {
       out[plugin.id] = {
         enabled: active,
         configured,
+        paid,
+        key_last4: keyLast4,
         reason: plugin.disabledReason,
         masked,
         capabilities: [plugin.category]
@@ -116,6 +122,10 @@ export function sourceStatus(settings: Settings): Record<string, SourceStatusEnt
       }
       existing.enabled = existing.enabled || active;
       existing.configured = existing.configured || configured;
+      existing.paid = existing.paid || paid;
+      if (!existing.key_last4 && keyLast4) {
+        existing.key_last4 = keyLast4;
+      }
     }
   }
 
@@ -158,7 +168,7 @@ export function categoryPluginToggles(
       disabled_reason: active
         ? ""
         : !toggleEnabled
-          ? `已在${spec.category}分类下关闭`
+          ? `Disabled in ${spec.category}`
           : plugin.disabledReason
     });
   }
