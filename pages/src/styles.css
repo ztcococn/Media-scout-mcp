@@ -1027,23 +1027,32 @@ th {
   color: var(--muted, #526077);
   margin: -4px 0 10px;
 }
-.source-autotest-row {
-  display: flex;
+.source-head-actions {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  padding: 6px 10px;
-  border-radius: 6px;
-  background: var(--surface-alt, #f8fafc);
-  border: 1px solid var(--border, #e2e8f0);
-  margin-bottom: 8px;
-  font-size: 0.8rem;
+  flex-shrink: 0;
 }
-.source-autotest-left {
-  display: flex;
+.autotest-pill {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  font-size: 0.75rem;
   color: var(--muted, #526077);
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+.autotest-pill .switch-input {
+  width: 32px;
+  height: 18px;
+}
+.autotest-pill .switch-input::after {
+  width: 14px;
+  height: 14px;
+}
+.autotest-pill .switch-input:checked::after {
+  transform: translateX(14px);
 }
 .source-card.is-test-excluded {
   opacity: 0.86;

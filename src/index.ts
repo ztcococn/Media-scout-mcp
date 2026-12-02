@@ -530,7 +530,8 @@ async function handleAdminTest(
 
     let resultsCount = 0;
     if (probe.plugin.category === "images") {
-      const res = await probe.plugin.searchImages(probe.runtime, "test", "any", "any", 1);
+      const imgType = probe.plugin.imageMode === "icon_only" ? "icon" : "any";
+      const res = await probe.plugin.searchImages(probe.runtime, "test", "any", imgType, 1);
       resultsCount = res.length;
     } else if (probe.plugin.category === "videos") {
       const res = await probe.plugin.searchVideos(

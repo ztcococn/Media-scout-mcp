@@ -112,7 +112,7 @@ interface ErrorResponse {
 
 type Lang = "zh" | "en";
 type TabId = "sources" | "mcp" | "security" | "system";
-type FilterKind = "all" | "images" | "videos" | "audio" | "keyless" | "keyed" | "paid";
+type FilterKind = "all" | "images" | "icons" | "videos" | "audio" | "keyless" | "keyed" | "paid";
 
 interface SourceKeyMeta {
   configKey: string;
@@ -157,8 +157,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     "autoTest.6h": "每 6 小时",
     "autoTest.12h": "每 12 小时",
     "autoTest.24h": "每 24 小时",
-    "source.autoTestLabel": "参与一键/自动测试",
-    "source.autoTestSkipped": "已跳过测试",
+    "source.autoTestLabel": "自动测试",
+    "source.autoTestTitle": "开启后一键测试和定时自动测试会包含此源；关闭则跳过",
+    "filter.icons": "图标",
     "action.saveKey": "保存 Key",
     "action.clear": "清空",
     "action.probe": "连通性测试",
@@ -304,8 +305,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     "autoTest.6h": "Every 6h",
     "autoTest.12h": "Every 12h",
     "autoTest.24h": "Every 24h",
-    "source.autoTestLabel": "Include in Test All / Auto-test",
-    "source.autoTestSkipped": "Test skipped",
+    "source.autoTestLabel": "Auto-test",
+    "source.autoTestTitle": "Include this source in Test All and scheduled auto-tests",
+    "filter.icons": "Icons",
     "action.saveKey": "Save Key",
     "action.clear": "Clear",
     "action.probe": "Test",
@@ -841,6 +843,9 @@ function matchesSourceFilter(item: UnifiedSourceItem): boolean {
   if (activeFilter === "images" && !item.categories.includes("images")) {
     return false;
   }
+  if (activeFilter === "icons" && item.id !== "iconify") {
+    return false;
+  }
   if (activeFilter === "videos" && !item.categories.includes("videos")) {
     return false;
   }
@@ -937,10 +942,45 @@ function renderSourcesGrid(): void {
       tag.textContent = categoryLabel(cat);
       capTags.appendChild(tag);
     }
+    if (item.id === "iconify") {
+      const iconTag = document.createElement("span");
+      iconTag.className = "cap-tag";
+      iconTag.textContent = t("filter.icons");
+      capTags.appendChild(iconTag);
+    }
 
     titleWrap.appendChild(titleRow);
     titleWrap.appendChild(capTags);
     head.appendChild(titleWrap);
+
+    const autoTestEnabled = item.status.auto_test_enabled !== false;
+    if (!autoTestEnabled) {
+      card.classList.add("is-test-excluded");
+    }
+
+    const headActions = document.createElement("div");
+    headActions.className = "source-head-actions";
+
+    const autoPill = document.createElement("label");
+    autoPill.className = "autotest-pill";
+    autoPill.htmlFor = `autotest-${item.id}`;
+    autoPill.title = t("source.autoTestTitle");
+
+    const autoText = document.createElement("span");
+    autoText.textContent = t("source.autoTestLabel");
+
+    const autoSwitch = document.createElement("input");
+    autoSwitch.id = `autotest-${item.id}`;
+    autoSwitch.type = "checkbox";
+    autoSwitch.className = "switch-input";
+    autoSwitch.checked = autoTestEnabled;
+    autoSwitch.addEventListener("change", () => {
+      void toggleCardAutoTest(item.id, autoSwitch.checked, autoSwitch);
+    });
+
+    autoPill.appendChild(autoText);
+    autoPill.appendChild(autoSwitch);
+    headActions.appendChild(autoPill);
 
     if (item.infoMeta) {
       const info = item.infoMeta[currentLang];
@@ -982,45 +1022,11 @@ function renderSourcesGrid(): void {
 
       infoWrap.appendChild(infoBtn);
       infoWrap.appendChild(popover);
-      head.appendChild(infoWrap);
+      headActions.appendChild(infoWrap);
     }
 
+    head.appendChild(headActions);
     card.appendChild(head);
-
-    const autoTestEnabled = item.status.auto_test_enabled !== false;
-    if (!autoTestEnabled) {
-      card.classList.add("is-test-excluded");
-    }
-
-    const autoRow = document.createElement("div");
-    autoRow.className = "source-autotest-row";
-
-    const autoLeft = document.createElement("div");
-    autoLeft.className = "source-autotest-left";
-    const autoLabel = document.createElement("label");
-    autoLabel.htmlFor = `autotest-${item.id}`;
-    autoLabel.textContent = t("source.autoTestLabel");
-    autoLeft.appendChild(autoLabel);
-
-    if (!autoTestEnabled) {
-      const skipBadge = document.createElement("span");
-      skipBadge.className = "badge badge-off";
-      skipBadge.textContent = t("source.autoTestSkipped");
-      autoLeft.appendChild(skipBadge);
-    }
-
-    const autoSwitch = document.createElement("input");
-    autoSwitch.id = `autotest-${item.id}`;
-    autoSwitch.type = "checkbox";
-    autoSwitch.className = "switch-input";
-    autoSwitch.checked = autoTestEnabled;
-    autoSwitch.addEventListener("change", () => {
-      void toggleCardAutoTest(item.id, autoSwitch.checked, autoSwitch);
-    });
-
-    autoRow.appendChild(autoLeft);
-    autoRow.appendChild(autoSwitch);
-    card.appendChild(autoRow);
 
     if (item.toggles.length > 0) {
       const togglesWrap = document.createElement("div");
