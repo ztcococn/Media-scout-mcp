@@ -2,7 +2,7 @@
 
 为 **AI 自动剪辑 / 内容创作 Agent** 打造的多源免费素材检索 MCP 服务器，原生 TypeScript 实现，支持 **Cloudflare Workers + Pages + D1** 边缘部署与 **Docker** 本地/私有部署。
 
-一次工具调用并发聚合 **16 个云端素材源**：Pexels / Pixabay / Unsplash / Openverse / Coverr / Freesound / Jamendo（免费 API Key 或 Client ID）+ Freepik / Shutterstock（可选付费商业 API）+ Wikimedia Commons（图+视频+音频）/ NASA / Internet Archive / Mixkit / Cleveland Museum of Art（CC0 艺术）/ Iconify / 中文搜索引擎四引擎（免 Key），返回统一归一化 JSON Schema；本地剪辑 Agent 拿到直链后自行下载或接入 FFmpeg 流水线。
+一次工具调用并发聚合 **20 个云端素材源**：Pexels / Pixabay / Unsplash / Openverse / Coverr / Freesound / Jamendo / Tenor（免费 API Key 或 Client ID）+ Freepik / Shutterstock / Epidemic Sound（可选付费商业 API）+ Wikimedia Commons（图+视频+音频）/ NASA / Internet Archive / Mixkit / Cleveland / The Met / Art Institute of Chicago（CC0 艺术）/ Iconify / 中文搜索引擎四引擎（免 Key），返回统一归一化 JSON Schema；本地剪辑 Agent 拿到直链后自行下载或接入 FFmpeg 流水线。
 
 ## 架构概览
 
@@ -22,15 +22,15 @@
 src/plugins/
 ├── types.ts        # ImagePlugin / VideoPlugin / AudioPlugin 接口定义
 ├── index.ts        # PluginRegistry（自动收集各分类插件、解析别名与过滤规则）
-├── images/         # 图片插件目录（pexels / pixabay / unsplash / openverse / freepik / shutterstock / wikimedia / nasa / cleveland / iconify / cn_web）
+├── images/         # 图片插件目录（pexels / pixabay / unsplash / openverse / tenor / freepik / shutterstock / wikimedia / nasa / cleveland / met / artic / iconify / cn_web）
 ├── videos/         # 视频插件目录（pexels / pixabay / coverr / shutterstock / wikimedia / nasa / archive / mixkit）
-├── audio/          # 音频插件目录（openverse / coverr / freesound / jamendo / shutterstock / mixkit / wikimedia）
+├── audio/          # 音频插件目录（openverse / coverr / freesound / jamendo / epidemicsound / shutterstock / mixkit / wikimedia）
 └── shared/         # 跨分类复用的上游接口工具（不重复造轮子）
 ```
 
 **扩展新数据源**：只需在对应分类目录（`images/`、`videos/` 或 `audio/`）新建一个插件文件并导出加入该目录的 `index.ts` 数组即可，无需改动 MCP 协议层或聚合器。
 
-## 数据源（16 个云端源）
+## 数据源（20 个云端源）
 
 | source | 需要 Key | 能力 | 内容与 License 说明 |
 |---|---|---|---|
@@ -42,10 +42,14 @@ src/plugins/
 | `freesound` | `FREESOUND_API_KEY` | 音频（SFX） | Creative Commons（CC0 / CC-BY，免费 API Key） |
 | `jamendo` | `JAMENDO_CLIENT_ID` | 音频（BGM） | Creative Commons（非商用免费，商用需 Jamendo 授权） |
 | `freepik` | `FREEPIK_API_KEY`（付费 API） | 图 | Freepik API 商业授权（按量付费，控制台标注「付费 API」） |
+| `tenor` | `TENOR_API_KEY` | 图（GIF 动图） | Tenor API（免费 API Key，适合表情包/转场贴纸） |
+| `epidemicsound` | `EPIDEMIC_SOUND_API_KEY`（付费 API） | 音频（BGM+SFX） | Epidemic Sound 商业授权（含免费测试层，控制台标注「付费 API」） |
 | `shutterstock` | `SHUTTERSTOCK_API_TOKEN`（付费 API） | 图+视频+音频 | Shutterstock 商业授权（付费 API，控制台标注「付费 API」） |
 | `wikimedia` | 免 Key（默认开） | 图+视频+音频 | CC 协议 / Public Domain（含 OGG/MP3 音频） |
 | `nasa` | 免 Key（默认开） | 图+视频 | Public Domain (NASA) |
 | `cleveland` | 免 Key（默认开） | 图 | Cleveland Museum of Art（CC0 公版艺术高清图） |
+| `met` | 免 Key（默认开） | 图 | The Metropolitan Museum of Art（大都会艺术博物馆 CC0） |
+| `artic` | 免 Key（默认开） | 图 | Art Institute of Chicago（芝加哥艺术博物馆 CC0 / IIIF） |
 | `archive` | 免 Key（默认开） | 视频 | Internet Archive Prelinger Public Domain |
 | `mixkit` | 免 Key（默认开） | 视频+音频 | Mixkit License（可商用，免署名） |
 | `iconify` | 免 Key（默认开） | 图（`image_type=icon` 专用） | 150+ 图标集 SVG 直链（支持 URL 参数改色/改尺寸） |
@@ -158,7 +162,9 @@ docker compose up -d --build
 | `JAMENDO_CLIENT_ID` | 空 | 通用 | Jamendo Client ID（免费非商用，推荐在后台控制台配置，音频 BGM） |
 | `FREEPIK_API_KEY` | 空 | 通用 | Freepik 付费 API Key（推荐在后台控制台配置，图片） |
 | `SHUTTERSTOCK_API_TOKEN` | 空 | 通用 | Shutterstock 付费 API Token（推荐在后台控制台配置，图+视频+音频） |
-| `ENABLE_WIKIMEDIA` / `ENABLE_CN_SEARCH` / `ENABLE_MIXKIT` / `ENABLE_NASA` / `ENABLE_ARCHIVE` / `ENABLE_ICONIFY` / `ENABLE_CLEVELAND` | 默认开 | 通用 | 全局总开关（设 `0` 强制关闭对应数据源；留空可直接在后台按「图片/视频/音频」分类逐个切换） |
+| `TENOR_API_KEY` | 空 | 通用 | Tenor GIF 检索 API Key（免费，推荐在后台控制台配置，图片/GIF） |
+| `EPIDEMIC_SOUND_API_KEY` | 空 | 通用 | Epidemic Sound 付费 API Key（含免费测试层，音频 BGM+SFX） |
+| `ENABLE_WIKIMEDIA` / `ENABLE_CN_SEARCH` / `ENABLE_MIXKIT` / `ENABLE_NASA` / `ENABLE_ARCHIVE` / `ENABLE_ICONIFY` / `ENABLE_CLEVELAND` / `ENABLE_MET` / `ENABLE_ARTIC` | 默认开 | 通用 | 全局总开关（设 `0` 强制关闭对应数据源；留空可直接在后台按「图片/视频/音频」分类逐个切换） |
 | `ENABLE_IMAGES_<ID>` / `ENABLE_VIDEOS_<ID>` / `ENABLE_AUDIO_<ID>` | 留空 | 通用 | 分分类插件级强制开关（例如 `ENABLE_IMAGES_PEXELS=0`，非空时锁定对应分类开关） |
 | `HTTP_TIMEOUT_MS` | `15000` | 通用 | 单次上游 HTTP 请求超时（毫秒） |
 | `USER_AGENT` | 内置标识 | 通用 | 自定义请求头 UA（Wikimedia 建议生产环境附联系方式） |
