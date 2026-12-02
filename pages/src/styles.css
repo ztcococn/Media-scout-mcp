@@ -1054,8 +1054,11 @@ th {
 .autotest-pill .switch-input:checked::after {
   transform: translateX(14px);
 }
-.source-card.is-test-excluded {
-  opacity: 0.86;
+.source-card.is-master-disabled {
+  opacity: 0.72;
+}
+.source-toggles.is-overridden {
+  opacity: 0.6;
 }
 
 .auto-test-control label {

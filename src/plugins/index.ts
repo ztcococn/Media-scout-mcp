@@ -23,6 +23,7 @@ export type Capability = PluginCategory;
 
 export interface SourceStatusEntry {
   enabled: boolean;
+  master_enabled: boolean;
   auto_test_enabled: boolean;
   configured: boolean;
   paid: boolean;
@@ -77,6 +78,9 @@ function isOpenverseImageActive(settings: Settings): boolean {
 }
 
 function isPluginActive(plugin: AnyMediaPlugin, settings: Settings): boolean {
+  if (settings.disabledSources.includes(plugin.id)) {
+    return false;
+  }
   if (!isPluginCategoryEnabled(settings, plugin.category, plugin.id)) {
     return false;
   }
@@ -107,10 +111,12 @@ export function sourceStatus(settings: Settings): Record<string, SourceStatusEnt
         ? plugin.disabledReason
         : "No key required";
 
+    const masterEnabled = !settings.disabledSources.includes(plugin.id);
     if (!existing) {
       out[plugin.id] = {
         enabled: active,
-        auto_test_enabled: !settings.autoTestDisabledSources.includes(plugin.id),
+        master_enabled: masterEnabled,
+        auto_test_enabled: masterEnabled,
         configured,
         paid,
         key_last4: keyLast4,
@@ -169,9 +175,11 @@ export function categoryPluginToggles(
       configured,
       disabled_reason: active
         ? ""
-        : !toggleEnabled
-          ? `Disabled in ${spec.category}`
-          : plugin.disabledReason
+        : settings.disabledSources.includes(spec.sourceId)
+          ? "Card master switch is off"
+          : !toggleEnabled
+            ? `Disabled in ${spec.category}`
+            : plugin.disabledReason
     });
   }
 
@@ -256,6 +264,11 @@ export class PluginRegistry {
         if (selectedIds.length === 0) {
           notes.push("icon category: no icon source enabled (ENABLE_ICONIFY=0?)");
         }
+      } else if (capability === "images" && imageType === "gif") {
+        selectedIds = selectedIds.filter((id) => byId.get(id)?.imageMode === "gif_only");
+        if (selectedIds.length === 0) {
+          notes.push("gif category: no GIF source enabled (configure KLIPY_API_KEY and enable klipy)");
+        }
       } else if (capability === "images") {
         const excluded = selectedIds.filter((id) => byId.get(id)?.imageMode === "icon_only");
         selectedIds = selectedIds.filter((id) => byId.get(id)?.imageMode !== "icon_only");
@@ -263,6 +276,9 @@ export class PluginRegistry {
           notes.push(
             `${excluded.join(", ")} excluded for image_type=${imageType} (icon-only source — request image_type='icon' to use it)`
           );
+        }
+        if (imageType === "photo" || imageType === "illustration") {
+          selectedIds = selectedIds.filter((id) => byId.get(id)?.imageMode !== "gif_only");
         }
       }
 
@@ -301,6 +317,10 @@ export class PluginRegistry {
             const noun = capability === "images" ? "image" : capability === "videos" ? "video" : "audio";
             errors.push(`source '${id}' does not provide ${noun} search`);
           }
+          continue;
+        }
+        if (this.settings.disabledSources.includes(plugin.id)) {
+          errors.push(`source '${id}' is disabled by its card master switch`);
           continue;
         }
         if (!isPluginCategoryEnabled(this.settings, capability, plugin.id)) {
