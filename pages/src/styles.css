@@ -1048,3 +1048,10 @@ th {
 .source-card.is-test-excluded {
   opacity: 0.86;
 }
+
+.auto-test-control label {
+  white-space: nowrap;
+}
+.secret-input {
+  -webkit-text-security: disc;
+}

@@ -165,6 +165,9 @@
                 id="source-search-input"
                 type="search"
                 class="search-input"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
                 data-i18n-placeholder="filter.searchPh"
                 placeholder="筛选数据源名称…"
                 aria-label="Filter sources"
@@ -218,7 +221,7 @@
                 <div class="field">
                   <label for="mcp-token-field">Bearer Token</label>
                   <div class="inline-actions">
-                    <input id="mcp-token-field" type="password" autocomplete="off" data-i18n-placeholder="mcp.tokenPh" placeholder="留空则不启用" />
+                    <input id="mcp-token-field" type="text" class="secret-input" autocomplete="off" spellcheck="false" data-i18n-placeholder="mcp.tokenPh" placeholder="留空则不启用" />
                     <button id="gen-mcp-token-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="action.generate">随机生成</button>
                     <button id="copy-mcp-token-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="action.copy">复制</button>
                   </div>
@@ -238,7 +241,7 @@
                 <div class="field">
                   <label for="oauth-client-secret-field" data-i18n="mcp.oauthSecret">OAuth 2.0 客户端密钥</label>
                   <div class="inline-actions">
-                    <input id="oauth-client-secret-field" type="password" autocomplete="off" placeholder="Client Secret" />
+                    <input id="oauth-client-secret-field" type="text" class="secret-input" autocomplete="off" spellcheck="false" placeholder="Client Secret" />
                     <button id="gen-oauth-secret-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="action.generate">随机生成</button>
                     <button id="copy-oauth-secret-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="action.copy">复制</button>
                   </div>

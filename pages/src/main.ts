@@ -1112,8 +1112,10 @@ function renderSourcesGrid(): void {
       keyRow.className = "source-key-row";
 
       const keyInput = document.createElement("input");
-      keyInput.type = "password";
+      keyInput.type = "text";
+      keyInput.className = "secret-input";
       keyInput.autocomplete = "off";
+      keyInput.spellcheck = false;
       keyInput.placeholder = t("source.keyPh");
 
       const saveKeyBtn = document.createElement("button");
