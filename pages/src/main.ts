@@ -411,7 +411,9 @@ const SOURCE_KEY_MAP: Record<string, SourceKeyMeta> = {
   freesound: { configKey: "freesound_api_key", envName: "FREESOUND_API_KEY", label: "Freesound API Key" },
   jamendo: { configKey: "jamendo_client_id", envName: "JAMENDO_CLIENT_ID", label: "Jamendo Client ID" },
   freepik: { configKey: "freepik_api_key", envName: "FREEPIK_API_KEY", label: "Freepik API Key" },
-  shutterstock: { configKey: "shutterstock_api_token", envName: "SHUTTERSTOCK_API_TOKEN", label: "Shutterstock API Token" }
+  shutterstock: { configKey: "shutterstock_api_token", envName: "SHUTTERSTOCK_API_TOKEN", label: "Shutterstock API Token" },
+  tenor: { configKey: "tenor_api_key", envName: "TENOR_API_KEY", label: "Tenor API Key" },
+  epidemicsound: { configKey: "epidemic_sound_api_key", envName: "EPIDEMIC_SOUND_API_KEY", label: "Epidemic Sound API Key" }
 };
 
 const SOURCE_INFO_MAP: Record<string, SourceInfoMeta> = {
@@ -494,6 +496,26 @@ const SOURCE_INFO_MAP: Record<string, SourceInfoMeta> = {
     paid: true,
     zh: { title: "Shutterstock", desc: "全球大型商业正版图库、高清视频 B-roll 与配乐/音效综合媒体库。", license: "Shutterstock 商业授权 · 付费 API Token" },
     en: { title: "Shutterstock", desc: "Major commercial stock library covering photos, HD video B-roll, and audio tracks.", license: "Shutterstock commercial license · Paid API Token" }
+  },
+  tenor: {
+    paid: false,
+    zh: { title: "Tenor", desc: "Google 维护的 GIF 动图与表情包检索库，适合短视频弹幕与转场贴纸。", license: "Tenor API · 免费 API Key（1 RPS）" },
+    en: { title: "Tenor", desc: "GIF and reaction animation search library maintained by Google.", license: "Tenor API · Free API Key (1 RPS)" }
+  },
+  met: {
+    paid: false,
+    zh: { title: "大都会艺术博物馆", desc: "纽约大都会艺术博物馆 49 万+ 件公开馆藏名画、文物与雕塑高清图库。", license: "CC0 公版免费可商用 · 免 Key" },
+    en: { title: "The Metropolitan Museum of Art", desc: "Over 490,000 public-domain artworks, paintings, and artifacts from The Met.", license: "CC0 Public Domain · Keyless" }
+  },
+  artic: {
+    paid: false,
+    zh: { title: "芝加哥艺术博物馆", desc: "13 万+ 件馆藏艺术品高清 IIIF 图像接口，内置公版过滤。", license: "CC0 公版免费可商用 · 免 Key" },
+    en: { title: "Art Institute of Chicago", desc: "High-resolution IIIF artworks and public-domain masterpieces.", license: "CC0 Public Domain · Keyless" }
+  },
+  epidemicsound: {
+    paid: true,
+    zh: { title: "Epidemic Sound", desc: "面向创作者的专业级版权配乐（BGM）与音效（SFX）曲库。", license: "Epidemic Sound 商业授权 · 付费 API（含免费测试层）" },
+    en: { title: "Epidemic Sound", desc: "Creator-grade commercial background music (BGM) and sound effects (SFX).", license: "Epidemic Sound commercial license · Paid API (free dev tier available)" }
   }
 };
 
