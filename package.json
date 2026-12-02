@@ -3,19 +3,19 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Aggregated free image, video B-roll, and audio search MCP server on Cloudflare Workers, Pages, and D1.",
+  "description": "Aggregated free image, video B-roll, and audio search MCP server on Cloudflare Workers and D1.",
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.worker.json --noEmit && tsc -p tsconfig.pages.json --noEmit && tsc -p tsconfig.docker.json --noEmit",
-    "build:worker": "wrangler deploy --dry-run --outdir dist/worker",
+    "build:worker": "npm run build:pages && wrangler deploy --dry-run --outdir dist/worker",
     "build:pages": "vite build --config pages/vite.config.ts",
     "build:docker": "npm run build:pages && esbuild docker/server.ts --bundle --platform=node --format=esm --target=node24 --banner:js=\"import{createRequire}from'node:module';const require=createRequire(import.meta.url);\" --external:node:sqlite --outfile=dist/docker/server.mjs",
-    "build": "npm run build:worker && npm run build:pages && npm run build:docker",
+    "build": "npm run build:worker && npm run build:docker",
     "dev:worker": "wrangler dev",
     "dev:pages": "vite --config pages/vite.config.ts",
     "db:migrate:local": "wrangler d1 migrations apply media-scout-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply media-scout-db --remote",
-    "deploy:worker": "wrangler deploy",
+    "deploy:worker": "npm run build:pages && wrangler deploy",
     "deploy:pages": "npm run build:pages && wrangler pages deploy dist --cwd pages --project-name=media-scout-admin"
   },
   "dependencies": {

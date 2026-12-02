@@ -8,6 +8,7 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import { extname, resolve, sep } from "node:path";
 import process from "node:process";
+import { maybeRunScheduledAutoTest } from "../src/autotest.js";
 import type { Env } from "../src/env.js";
 import { handleWorkerFetch } from "../src/index.js";
 import { SqliteD1Database } from "./sqlite_d1.js";
@@ -267,7 +268,13 @@ if (isMainModule()) {
   const host = (process.env["MCP_HOST"] ?? "0.0.0.0").trim() || "0.0.0.0";
   const rawPort = process.env["MCP_PORT"] ?? process.env["PORT"] ?? "8000";
   const port = Number.parseInt(rawPort, 10) || 8000;
-  const { server, db } = createDockerApp();
+  const { server, db, env } = createDockerApp();
+  const autoTestTimer = setInterval(() => {
+    void maybeRunScheduledAutoTest(env).catch((err: unknown) => {
+      console.error("Docker scheduled auto-test failed:", err);
+    });
+  }, 10 * 60 * 1000);
+  autoTestTimer.unref();
 
   server.listen(port, host, () => {
     console.info(`media-scout-mcp Docker server listening on http://${host}:${port}`);
@@ -276,6 +283,7 @@ if (isMainModule()) {
   });
 
   const shutdown = (): void => {
+    clearInterval(autoTestTimer);
     server.close(() => {
       db.close();
       process.exit(0);

@@ -169,10 +169,22 @@
                 placeholder="筛选数据源名称…"
                 aria-label="Filter sources"
               />
+              <div class="auto-test-control">
+                <label for="auto-test-interval-select" data-i18n="action.autoTestInterval">自动测试</label>
+                <select id="auto-test-interval-select" class="select-sm" aria-label="Auto test interval">
+                  <option value="0" data-i18n="autoTest.off">关闭</option>
+                  <option value="3600" data-i18n="autoTest.1h">每 1 小时</option>
+                  <option value="21600" data-i18n="autoTest.6h">每 6 小时</option>
+                  <option value="43200" data-i18n="autoTest.12h">每 12 小时</option>
+                  <option value="86400" data-i18n="autoTest.24h">每 24 小时</option>
+                </select>
+              </div>
+              <button id="test-all-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="action.testAll">一键全量测试</button>
               <button id="save-toggles-btn" type="button" class="btn btn-primary btn-sm" data-i18n="action.saveToggles" disabled>保存开关变更</button>
             </div>
           </div>
 
+          <div id="auto-test-meta" class="auto-test-meta" hidden></div>
           <div id="toggles-save-msg" class="banner inline-feedback" role="status" aria-live="polite"></div>
 
           <div id="sources-grid" class="sources-grid" aria-live="polite"></div>

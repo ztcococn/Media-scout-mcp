@@ -25,6 +25,7 @@ import {
   verifyAdminCredentials,
   verifyAdminPasswordHash
 } from "./auth.js";
+import { maybeRunScheduledAutoTest, runBatchSourceTest } from "./autotest.js";
 import type { Settings } from "./config.js";
 import { buildSettings, CONFIGURABLE_KEYS, normalizeConfigUpdates } from "./config.js";
 import {
@@ -303,6 +304,19 @@ async function handleAdminAccountUpdate(
   );
 }
 
+
+function parseAutoTestSummary(raw: string): Record<string, unknown> | null {
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 async function handleAdminStatus(
   request: Request,
   env: Env,
@@ -333,6 +347,12 @@ async function handleAdminStatus(
       oauth_client_id: settings.oauthClientId,
       oauth_client_secret: settings.oauthClientSecret,
       oauth_from_env: settings.oauthFromEnv
+    },
+    auto_test: {
+      interval_sec: settings.autoTestIntervalSec,
+      disabled_sources: settings.autoTestDisabledSources,
+      last_run_at: settings.autoTestLastRunAt,
+      last_summary: parseAutoTestSummary(settings.autoTestLastSummary)
     },
     sources: sourceStatus(settings),
     plugin_toggles: categoryPluginToggles(settings),
@@ -385,6 +405,12 @@ async function handleAdminConfig(
     status: "ok",
     storage: "d1",
     effective: "immediate",
+    auto_test: {
+      interval_sec: updatedSettings.autoTestIntervalSec,
+      disabled_sources: updatedSettings.autoTestDisabledSources,
+      last_run_at: updatedSettings.autoTestLastRunAt,
+      last_summary: parseAutoTestSummary(updatedSettings.autoTestLastSummary)
+    },
     sources: sourceStatus(updatedSettings),
     plugin_toggles: categoryPluginToggles(updatedSettings)
   });
@@ -497,7 +523,7 @@ async function handleAdminTest(
       fetchImpl: options.fetchImpl
     });
     const registry = new PluginRegistry(settings, http);
-    const probe = registry.getProbePlugin(sourceName);
+    const probe = registry.getProbePluginForTest(sourceName);
     if (!probe) {
       return jsonWithCors(request, settings, { ok: false, error: "source is disabled" }, 400);
     }
@@ -543,6 +569,25 @@ async function handleAdminTest(
       latency_ms: Date.now() - startedAt,
       error: msg.slice(0, 220)
     });
+  }
+}
+
+
+async function handleAdminTestAll(
+  request: Request,
+  env: Env,
+  settings: Settings,
+  options: WorkerRuntimeOptions
+): Promise<Response> {
+  try {
+    const summary = await runBatchSourceTest(env, settings, {
+      fetchImpl: options.fetchImpl,
+      mode: "manual"
+    });
+    return jsonWithCors(request, settings, summary);
+  } catch (err: unknown) {
+    console.error("Batch source test failed:", err);
+    return jsonWithCors(request, settings, { error: "Batch source test failed" }, 500);
   }
 }
 
@@ -621,14 +666,16 @@ export async function handleWorkerFetch(
   }
 
   if ((path === "/" || path === "/admin") && request.method === "GET") {
+    if (env.ASSETS) {
+      return env.ASSETS.fetch(new Request(new URL("/", request.url), request));
+    }
     return Response.json({
       service: SERVICE_NAME,
       version: SERVICE_VERSION,
       mcp_endpoint: "/mcp",
       oauth_metadata: "/.well-known/oauth-authorization-server",
       admin_api: "/admin/api/status",
-      health: "/health",
-      note: "Deploy pages/ to Cloudflare Pages for the browser admin console."
+      health: "/health"
     });
   }
 
@@ -691,6 +738,9 @@ export async function handleWorkerFetch(
     if (path === "/admin/api/test" && request.method === "POST") {
       return handleAdminTest(request, env, settings, options);
     }
+    if (path === "/admin/api/test-all" && request.method === "POST") {
+      return handleAdminTestAll(request, env, settings, options);
+    }
     if (
       path === "/admin/api/security/blacklist" &&
       (request.method === "POST" || request.method === "DELETE")
@@ -718,6 +768,13 @@ export async function handleWorkerFetch(
 const worker: ExportedHandler<Env> = {
   fetch(request: Request, env: Env): Promise<Response> {
     return handleWorkerFetch(request, env);
+  },
+  scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
+    ctx.waitUntil(
+      maybeRunScheduledAutoTest(env).catch((err: unknown) => {
+        console.error("Scheduled auto-test failed:", err);
+      })
+    );
   }
 };
 

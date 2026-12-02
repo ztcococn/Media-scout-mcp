@@ -72,6 +72,8 @@ export const CONFIGURABLE_KEYS = [
   "mcp_auth_token",
   "oauth_client_id",
   "oauth_client_secret",
+  "auto_test_interval_sec",
+  "auto_test_disabled_sources",
   ...PLUGIN_TOGGLE_KEYS,
   ...SECURITY_CONFIG_KEYS
 ] as const;
@@ -81,7 +83,9 @@ export type ConfigurableKey = (typeof CONFIGURABLE_KEYS)[number];
 export const INTERNAL_CONFIG_KEYS = [
   "admin_user",
   "admin_pass_hash",
-  "app_secret_internal"
+  "app_secret_internal",
+  "auto_test_last_run_at",
+  "auto_test_last_summary"
 ] as const;
 
 export type InternalConfigKey = (typeof INTERNAL_CONFIG_KEYS)[number];
@@ -276,6 +280,10 @@ export interface Settings {
   publicMcpUrl: string;
   adminOrigin: string;
   security: SecurityPolicySettings;
+  autoTestIntervalSec: number;
+  autoTestDisabledSources: string[];
+  autoTestLastRunAt: number;
+  autoTestLastSummary: string;
 }
 
 const BOOL_CONFIG_KEYS = new Set<string>([
@@ -289,7 +297,8 @@ const BOOL_CONFIG_KEYS = new Set<string>([
 const INT_CONFIG_LIMITS: Record<string, { min: number; max: number; fallback: number }> = {
   security_rate_limit_rpm: { min: 10, max: 6000, fallback: 120 },
   security_bruteforce_max_failures: { min: 2, max: 50, fallback: 5 },
-  security_bruteforce_ban_sec: { min: 60, max: 604800, fallback: 1800 }
+  security_bruteforce_ban_sec: { min: 60, max: 604800, fallback: 1800 },
+  auto_test_interval_sec: { min: 0, max: 604800, fallback: 21600 }
 };
 
 export function isConfigurableKey(key: string): key is ConfigurableKey {
@@ -517,7 +526,14 @@ export function buildSettings(env: Env, d1Config: Readonly<Record<string, string
     oauthRedirectAllowlist: parseAllowlist(env.OAUTH_REDIRECT_ALLOWLIST),
     publicMcpUrl: (env.PUBLIC_MCP_URL ?? "").trim(),
     adminOrigin: (env.ADMIN_ORIGIN ?? "").trim(),
-    security
+    security,
+    autoTestIntervalSec: clampConfigInt(
+      d1Config["auto_test_interval_sec"],
+      INT_CONFIG_LIMITS["auto_test_interval_sec"] ?? { min: 0, max: 604800, fallback: 21600 }
+    ),
+    autoTestDisabledSources: parseAllowlist(d1Config["auto_test_disabled_sources"]),
+    autoTestLastRunAt: Number.parseInt(d1Config["auto_test_last_run_at"] ?? "0", 10) || 0,
+    autoTestLastSummary: (d1Config["auto_test_last_summary"] ?? "").trim()
   };
 }
 

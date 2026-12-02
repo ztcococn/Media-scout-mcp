@@ -1,5 +1,6 @@
 interface SourceStatusEntry {
   enabled: boolean;
+  auto_test_enabled?: boolean;
   configured: boolean;
   paid?: boolean;
   key_last4?: string;
@@ -71,6 +72,19 @@ interface StatusResponse {
     from_env: boolean;
   };
   mcp_auth: McpAuthStatus;
+  auto_test?: {
+    interval_sec: number;
+    disabled_sources: string[];
+    last_run_at: number;
+    last_summary: {
+      mode?: string;
+      ran_at?: number;
+      duration_ms?: number;
+      passed?: number;
+      failed?: number;
+      skipped?: number;
+    } | null;
+  };
   sources: Record<string, SourceStatusEntry>;
   plugin_toggles: {
     images: PluginToggleEntry[];
@@ -135,6 +149,16 @@ const I18N: Record<Lang, Record<string, string>> = {
     "action.copyFailed": "复制失败",
     "action.generate": "随机生成",
     "action.saveToggles": "保存开关变更",
+    "action.testAll": "一键全量测试",
+    "action.testingAll": "正在并行测试…",
+    "action.autoTestInterval": "自动测试",
+    "autoTest.off": "关闭",
+    "autoTest.1h": "每 1 小时",
+    "autoTest.6h": "每 6 小时",
+    "autoTest.12h": "每 12 小时",
+    "autoTest.24h": "每 24 小时",
+    "source.autoTestLabel": "参与一键/自动测试",
+    "source.autoTestSkipped": "已跳过测试",
     "action.saveKey": "保存 Key",
     "action.clear": "清空",
     "action.probe": "连通性测试",
@@ -272,6 +296,16 @@ const I18N: Record<Lang, Record<string, string>> = {
     "action.copyFailed": "Failed",
     "action.generate": "Generate",
     "action.saveToggles": "Save Changes",
+    "action.testAll": "Test All & Sync",
+    "action.testingAll": "Testing in parallel…",
+    "action.autoTestInterval": "Auto-test",
+    "autoTest.off": "Off",
+    "autoTest.1h": "Every 1h",
+    "autoTest.6h": "Every 6h",
+    "autoTest.12h": "Every 12h",
+    "autoTest.24h": "Every 24h",
+    "source.autoTestLabel": "Include in Test All / Auto-test",
+    "source.autoTestSkipped": "Test skipped",
     "action.saveKey": "Save Key",
     "action.clear": "Clear",
     "action.probe": "Test",
@@ -502,16 +536,6 @@ const SOURCE_INFO_MAP: Record<string, SourceInfoMeta> = {
     zh: { title: "KLIPY", desc: "免费 GIF 动图、贴纸与反应表情检索库（Tenor 替代方案），适合短视频弹幕与转场。", license: "KLIPY API · 免费 API Key" },
     en: { title: "KLIPY", desc: "Free GIF, sticker, and reaction meme search library for creators.", license: "KLIPY API · Free API Key" }
   },
-  met: {
-    paid: false,
-    zh: { title: "大都会艺术博物馆", desc: "纽约大都会艺术博物馆 49 万+ 件公开馆藏名画、文物与雕塑高清图库。", license: "CC0 公版免费可商用 · 免 Key" },
-    en: { title: "The Metropolitan Museum of Art", desc: "Over 490,000 public-domain artworks, paintings, and artifacts from The Met.", license: "CC0 Public Domain · Keyless" }
-  },
-  artic: {
-    paid: false,
-    zh: { title: "芝加哥艺术博物馆", desc: "13 万+ 件馆藏艺术品高清 IIIF 图像接口，内置公版过滤。", license: "CC0 公版免费可商用 · 免 Key" },
-    en: { title: "Art Institute of Chicago", desc: "High-resolution IIIF artworks and public-domain masterpieces.", license: "CC0 Public Domain · Keyless" }
-  },
   vam: {
     paid: false,
     zh: { title: "英国 V&A 博物馆", desc: "伦敦维多利亚与艾尔伯特博物馆开放图库，主打平面海报、设计、时尚与摄影馆藏。", license: "V&A Open Access · 免 Key（非商用与编辑参考）" },
@@ -521,6 +545,16 @@ const SOURCE_INFO_MAP: Record<string, SourceInfoMeta> = {
     paid: false,
     zh: { title: "iNaturalist 生态摄影", desc: "全球社区生物多样性摄影库，支持过滤 CC0/CC-BY 野生动植物与自然微距高清图。", license: "CC0 / CC-BY 可商用 · 免 Key" },
     en: { title: "iNaturalist", desc: "Global wildlife, plant, and nature photography filtered to CC0/CC-BY licenses.", license: "CC0 / CC-BY Commercial · Keyless" }
+  },
+  met: {
+    paid: false,
+    zh: { title: "大都会艺术博物馆", desc: "纽约大都会艺术博物馆 49 万+ 件公开馆藏名画、文物与雕塑高清图库。", license: "CC0 公版免费可商用 · 免 Key" },
+    en: { title: "The Metropolitan Museum of Art", desc: "Over 490,000 public-domain artworks, paintings, and artifacts from The Met.", license: "CC0 Public Domain · Keyless" }
+  },
+  artic: {
+    paid: false,
+    zh: { title: "芝加哥艺术博物馆", desc: "13 万+ 件馆藏艺术品高清 IIIF 图像接口，内置公版过滤。", license: "CC0 公版免费可商用 · 免 Key" },
+    en: { title: "Art Institute of Chicago", desc: "High-resolution IIIF artworks and public-domain masterpieces.", license: "CC0 Public Domain · Keyless" }
   },
   epidemicsound: {
     paid: true,
@@ -953,6 +987,41 @@ function renderSourcesGrid(): void {
 
     card.appendChild(head);
 
+    const autoTestEnabled = item.status.auto_test_enabled !== false;
+    if (!autoTestEnabled) {
+      card.classList.add("is-test-excluded");
+    }
+
+    const autoRow = document.createElement("div");
+    autoRow.className = "source-autotest-row";
+
+    const autoLeft = document.createElement("div");
+    autoLeft.className = "source-autotest-left";
+    const autoLabel = document.createElement("label");
+    autoLabel.htmlFor = `autotest-${item.id}`;
+    autoLabel.textContent = t("source.autoTestLabel");
+    autoLeft.appendChild(autoLabel);
+
+    if (!autoTestEnabled) {
+      const skipBadge = document.createElement("span");
+      skipBadge.className = "badge badge-off";
+      skipBadge.textContent = t("source.autoTestSkipped");
+      autoLeft.appendChild(skipBadge);
+    }
+
+    const autoSwitch = document.createElement("input");
+    autoSwitch.id = `autotest-${item.id}`;
+    autoSwitch.type = "checkbox";
+    autoSwitch.className = "switch-input";
+    autoSwitch.checked = autoTestEnabled;
+    autoSwitch.addEventListener("change", () => {
+      void toggleCardAutoTest(item.id, autoSwitch.checked, autoSwitch);
+    });
+
+    autoRow.appendChild(autoLeft);
+    autoRow.appendChild(autoSwitch);
+    card.appendChild(autoRow);
+
     if (item.toggles.length > 0) {
       const togglesWrap = document.createElement("div");
       togglesWrap.className = "source-toggles";
@@ -1113,7 +1182,7 @@ function renderSourcesGrid(): void {
     probeBtn.type = "button";
     probeBtn.className = "btn btn-secondary btn-sm";
     probeBtn.textContent = t("action.probe");
-    probeBtn.disabled = !item.status.enabled;
+    probeBtn.disabled = false;
     probeBtn.addEventListener("click", () => {
       void runProbe(item.id, probeBtn, probeOutput);
     });
@@ -1384,6 +1453,150 @@ function updateAuthShell(session: SessionResponse): void {
   }
 }
 
+
+function updateAutoTestMeta(data: StatusResponse): void {
+  const select = (getRequiredElement("auto-test-interval-select") as unknown as HTMLSelectElement);
+  const metaEl = getRequiredElement<HTMLElement>("auto-test-meta");
+  const interval = data.auto_test?.interval_sec ?? 21600;
+  select.value = String(interval);
+
+  const summary = data.auto_test?.last_summary;
+  if (!summary || !summary.ran_at) {
+    metaEl.hidden = true;
+    metaEl.textContent = "";
+    return;
+  }
+  const timeText = new Date(summary.ran_at * 1000).toLocaleString();
+  const modeText =
+    summary.mode === "auto"
+      ? currentLang === "zh"
+        ? "自动测试"
+        : "Auto"
+      : currentLang === "zh"
+        ? "手动全量测试"
+        : "Manual";
+  const passed = summary.passed ?? 0;
+  const failed = summary.failed ?? 0;
+  const skipped = summary.skipped ?? 0;
+  metaEl.hidden = false;
+  metaEl.textContent =
+    currentLang === "zh"
+      ? `上次${modeText}：${timeText} · 通过 ${passed}（已启用），失败 ${failed}（已关闭），跳过 ${skipped}`
+      : `Last ${modeText}: ${timeText} · ${passed} passed (enabled), ${failed} failed (disabled), ${skipped} skipped`;
+}
+
+async function toggleCardAutoTest(
+  sourceId: string,
+  enabled: boolean,
+  checkbox: HTMLInputElement
+): Promise<void> {
+  if (!latestStatus) {
+    return;
+  }
+  const currentSet = new Set(
+    latestStatus.auto_test?.disabled_sources ??
+      Object.entries(latestStatus.sources)
+        .filter(([, entry]) => entry.auto_test_enabled === false)
+        .map(([id]) => id)
+  );
+  if (enabled) {
+    currentSet.delete(sourceId);
+  } else {
+    currentSet.add(sourceId);
+  }
+  checkbox.disabled = true;
+  const msgEl = getRequiredElement<HTMLElement>("toggles-save-msg");
+  try {
+    const res = await fetchJsonWithTimeout<{ status?: string; error?: string }>("/admin/api/config", {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        keys: {
+          auto_test_disabled_sources: Array.from(currentSet).sort().join(",")
+        }
+      })
+    });
+    if (!res.ok) {
+      checkbox.checked = !enabled;
+      setBanner(msgEl, res.data.error ?? `HTTP ${res.status}`, "err");
+      return;
+    }
+    await loadStatus();
+  } catch (err: unknown) {
+    checkbox.checked = !enabled;
+    setBanner(msgEl, err instanceof Error ? err.message : t("msg.reqFailed"), "err");
+  } finally {
+    checkbox.disabled = false;
+  }
+}
+
+async function runBatchTestAll(): Promise<void> {
+  const btn = getRequiredElement<HTMLButtonElement>("test-all-btn");
+  const msgEl = getRequiredElement<HTMLElement>("toggles-save-msg");
+  btn.disabled = true;
+  btn.textContent = t("action.testingAll");
+  setBanner(msgEl, t("action.testingAll"), "neutral");
+
+  try {
+    const res = await fetchJsonWithTimeout<{
+      ok?: boolean;
+      error?: string;
+      ran_at?: number;
+      duration_ms?: number;
+      passed?: number;
+      failed?: number;
+      skipped?: number;
+      results?: Array<{
+        source: string;
+        ok: boolean;
+        status: "passed" | "failed" | "skipped";
+        latency_ms: number;
+        results: number;
+        error?: string;
+      }>;
+    }>("/admin/api/test-all", {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" })
+    });
+
+    if (!res.ok || !res.data.ok) {
+      setBanner(msgEl, res.data.error ?? `HTTP ${res.status}`, "err");
+      return;
+    }
+
+    for (const item of res.data.results ?? []) {
+      if (item.status === "skipped") {
+        probeCache.delete(item.source);
+      } else {
+        probeCache.set(item.source, {
+          ok: item.ok,
+          latencyMs: item.latency_ms,
+          results: item.results,
+          error: item.error
+        });
+      }
+    }
+
+    const passed = res.data.passed ?? 0;
+    const failed = res.data.failed ?? 0;
+    const skipped = res.data.skipped ?? 0;
+    const durSec = ((res.data.duration_ms ?? 0) / 1000).toFixed(1);
+    setBanner(
+      msgEl,
+      currentLang === "zh"
+        ? `全量测试完成 (${durSec}s)：通过 ${passed} 个（已启用），失败 ${failed} 个（已自动关闭），跳过 ${skipped} 个`
+        : `Batch test done (${durSec}s): ${passed} passed (enabled), ${failed} failed (disabled), ${skipped} skipped`,
+      "ok"
+    );
+    await loadStatus();
+  } catch (err: unknown) {
+    setBanner(msgEl, err instanceof Error ? err.message : t("msg.reqFailed"), "err");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = t("action.testAll");
+  }
+}
+
 async function loadStatus(): Promise<void> {
   const banner = getRequiredElement<HTMLElement>("status-banner");
   const serviceMeta = getRequiredElement<HTMLElement>("service-meta");
@@ -1425,6 +1638,7 @@ async function loadStatus(): Promise<void> {
 
     serviceMeta.textContent = `v${res.data.version}`;
     updateKpis(res.data);
+    updateAutoTestMeta(res.data);
     renderSourcesGrid();
     populateMcpAuthPanel(res.data);
     populateSecurityPanel(res.data);
@@ -1557,6 +1771,21 @@ function init(): void {
   searchInput.addEventListener("input", () => {
     searchQuery = searchInput.value.trim();
     renderSourcesGrid();
+  });
+
+  getRequiredElement<HTMLButtonElement>("test-all-btn").addEventListener("click", () => {
+    void runBatchTestAll();
+  });
+
+  const autoIntervalSelect = (getRequiredElement("auto-test-interval-select") as unknown as HTMLSelectElement);
+  autoIntervalSelect.addEventListener("change", () => {
+    const msgEl = getRequiredElement<HTMLElement>("toggles-save-msg");
+    const testBtn = getRequiredElement<HTMLButtonElement>("test-all-btn");
+    void saveConfigPayload(
+      { auto_test_interval_sec: Number.parseInt(autoIntervalSelect.value, 10) || 0 },
+      msgEl,
+      testBtn
+    );
   });
 
   getRequiredElement<HTMLButtonElement>("save-toggles-btn").addEventListener("click", () => {

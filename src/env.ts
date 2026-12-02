@@ -3,6 +3,7 @@
  */
 export interface Env {
   DB: D1Database;
+  ASSETS?: Fetcher | undefined;
   MCP_AUTH_TOKEN?: string | undefined;
   ADMIN_USER?: string | undefined;
   ADMIN_PASS?: string | undefined;

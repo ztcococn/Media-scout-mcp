@@ -23,6 +23,7 @@ export type Capability = PluginCategory;
 
 export interface SourceStatusEntry {
   enabled: boolean;
+  auto_test_enabled: boolean;
   configured: boolean;
   paid: boolean;
   key_last4?: string | undefined;
@@ -109,6 +110,7 @@ export function sourceStatus(settings: Settings): Record<string, SourceStatusEnt
     if (!existing) {
       out[plugin.id] = {
         enabled: active,
+        auto_test_enabled: !settings.autoTestDisabledSources.includes(plugin.id),
         configured,
         paid,
         key_last4: keyLast4,
@@ -344,6 +346,34 @@ export class PluginRegistry {
           runtime: createPluginRuntime(plugin.id, this.http, this.settings)
         };
       }
+    }
+    return undefined;
+  }
+
+  getProbePluginForTest(sourceId: string): ResolvedPlugin | undefined {
+    const ordered = ["images", "videos", "audio"] as const;
+    let fallback: AnyMediaPlugin | undefined;
+    for (const category of ordered) {
+      const catalog = this.byCategory[category] as readonly AnyMediaPlugin[];
+      const plugin = catalog.find((p) => p.id === sourceId);
+      if (!plugin) {
+        continue;
+      }
+      if (!fallback) {
+        fallback = plugin;
+      }
+      if (plugin.isEnabled(this.settings)) {
+        return {
+          plugin,
+          runtime: createPluginRuntime(plugin.id, this.http, this.settings)
+        };
+      }
+    }
+    if (fallback) {
+      return {
+        plugin: fallback,
+        runtime: createPluginRuntime(fallback.id, this.http, this.settings)
+      };
     }
     return undefined;
   }

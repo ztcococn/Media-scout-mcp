@@ -805,6 +805,12 @@ button:focus-visible {
   color: var(--muted);
 }
 
+.badge-paid {
+  background: rgba(124, 58, 237, 0.12);
+  color: #6d28d9;
+  border: 1px solid rgba(124, 58, 237, 0.25);
+}
+
 .badge-warn {
   background: var(--warn-bg);
   color: var(--warn);
@@ -999,4 +1005,46 @@ th {
   border-top: 1px solid rgba(148, 163, 184, 0.24);
   color: #94a3b8;
   font-size: 0.75rem;
+}
+
+.auto-test-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--muted, #526077);
+}
+.select-sm {
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #dce2ec);
+  background: var(--surface, #fff);
+  color: var(--text, #162032);
+  font-size: 0.82rem;
+}
+.auto-test-meta {
+  font-size: 0.82rem;
+  color: var(--muted, #526077);
+  margin: -4px 0 10px;
+}
+.source-autotest-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--surface-alt, #f8fafc);
+  border: 1px solid var(--border, #e2e8f0);
+  margin-bottom: 8px;
+  font-size: 0.8rem;
+}
+.source-autotest-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted, #526077);
+}
+.source-card.is-test-excluded {
+  opacity: 0.86;
 }
