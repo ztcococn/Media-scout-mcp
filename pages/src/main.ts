@@ -1,5 +1,6 @@
 interface SourceStatusEntry {
   enabled: boolean;
+  master_enabled?: boolean;
   auto_test_enabled?: boolean;
   configured: boolean;
   paid?: boolean;
@@ -157,8 +158,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     "autoTest.6h": "每 6 小时",
     "autoTest.12h": "每 12 小时",
     "autoTest.24h": "每 24 小时",
-    "source.autoTestLabel": "自动测试",
-    "source.autoTestTitle": "开启后一键测试和定时自动测试会包含此源；关闭则跳过",
+    "source.autoTestLabel": "启用",
+    "source.autoTestTitle": "卡片总开关：关闭后整张卡片停用（内部子开关均不生效），且自动测速将跳过；测速失败时会自动关闭此开关",
+    "source.masterOff": "总开关已关",
     "filter.icons": "图标",
     "action.saveKey": "保存 Key",
     "action.clear": "清空",
@@ -296,7 +298,7 @@ const I18N: Record<Lang, Record<string, string>> = {
     "action.copied": "Copied",
     "action.copyFailed": "Failed",
     "action.generate": "Generate",
-    "action.saveToggles": "Save Changes",
+    "action.saveToggles": "Save Toggle Changes",
     "action.testAll": "Test All & Sync",
     "action.testingAll": "Testing in parallel…",
     "action.autoTestInterval": "Auto-test",
@@ -305,8 +307,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     "autoTest.6h": "Every 6h",
     "autoTest.12h": "Every 12h",
     "autoTest.24h": "Every 24h",
-    "source.autoTestLabel": "Auto-test",
-    "source.autoTestTitle": "Include this source in Test All and scheduled auto-tests",
+    "source.autoTestLabel": "Enable",
+    "source.autoTestTitle": "Card master switch: disables all capabilities on this card and skips auto-testing; auto-test turns this off on failure",
+    "source.masterOff": "Master Off",
     "filter.icons": "Icons",
     "action.saveKey": "Save Key",
     "action.clear": "Clear",
@@ -913,8 +916,12 @@ function renderSourcesGrid(): void {
     nameEl.className = "source-name";
     nameEl.textContent = item.id;
 
+    const masterEnabled = item.status.master_enabled !== false && item.status.auto_test_enabled !== false;
     const statusBadge = document.createElement("span");
-    if (item.status.enabled) {
+    if (!masterEnabled) {
+      statusBadge.className = "badge badge-off";
+      statusBadge.textContent = t("source.stopped");
+    } else if (item.status.enabled) {
       statusBadge.className = "badge badge-ok";
       statusBadge.textContent = t("source.running");
     } else if (item.keyMeta && !item.status.configured) {
@@ -953,9 +960,8 @@ function renderSourcesGrid(): void {
     titleWrap.appendChild(capTags);
     head.appendChild(titleWrap);
 
-    const autoTestEnabled = item.status.auto_test_enabled !== false;
-    if (!autoTestEnabled) {
-      card.classList.add("is-test-excluded");
+    if (!masterEnabled) {
+      card.classList.add("is-master-disabled");
     }
 
     const headActions = document.createElement("div");
@@ -973,9 +979,9 @@ function renderSourcesGrid(): void {
     autoSwitch.id = `autotest-${item.id}`;
     autoSwitch.type = "checkbox";
     autoSwitch.className = "switch-input";
-    autoSwitch.checked = autoTestEnabled;
+    autoSwitch.checked = masterEnabled;
     autoSwitch.addEventListener("change", () => {
-      void toggleCardAutoTest(item.id, autoSwitch.checked, autoSwitch);
+      void toggleCardMasterSwitch(item.id, autoSwitch.checked, autoSwitch);
     });
 
     autoPill.appendChild(autoText);
@@ -1030,7 +1036,7 @@ function renderSourcesGrid(): void {
 
     if (item.toggles.length > 0) {
       const togglesWrap = document.createElement("div");
-      togglesWrap.className = "source-toggles";
+      togglesWrap.className = masterEnabled ? "source-toggles" : "source-toggles is-overridden";
 
       for (const toggle of item.toggles) {
         const row = document.createElement("div");
@@ -1052,7 +1058,10 @@ function renderSourcesGrid(): void {
           ? (pendingToggleChanges.get(toggle.key) ?? toggle.toggle_enabled)
           : toggle.toggle_enabled;
 
-        if (toggle.from_env) {
+        if (!masterEnabled) {
+          stateBadge.className = "badge badge-off";
+          stateBadge.textContent = t("source.masterOff");
+        } else if (toggle.from_env) {
           stateBadge.className = "badge badge-warn";
           stateBadge.textContent = toggle.toggle_enabled ? t("source.envOn") : t("source.envOff");
         } else if (pendingToggleChanges.has(toggle.key)) {
@@ -1104,15 +1113,12 @@ function renderSourcesGrid(): void {
 
       const keyHead = document.createElement("div");
       keyHead.className = "source-key-head";
-
-      const keyLabel = document.createElement("span");
-      keyLabel.textContent = keyMeta.label;
-
-      const keyState = document.createElement("span");
-      keyState.textContent = formatKeyState(item);
-
-      keyHead.appendChild(keyLabel);
-      keyHead.appendChild(keyState);
+      const envSpan = document.createElement("code");
+      envSpan.textContent = keyMeta.envName;
+      const maskedSpan = document.createElement("span");
+      maskedSpan.textContent = formatKeyState(item);
+      keyHead.appendChild(envSpan);
+      keyHead.appendChild(maskedSpan);
 
       const keyRow = document.createElement("div");
       keyRow.className = "source-key-row";
@@ -1122,7 +1128,10 @@ function renderSourcesGrid(): void {
       keyInput.className = "secret-input";
       keyInput.autocomplete = "off";
       keyInput.spellcheck = false;
-      keyInput.placeholder = t("source.keyPh");
+      keyInput.placeholder = item.status.configured
+        ? `••••${item.status.key_last4 ?? ""}`
+        : t("source.keyPh");
+      keyInput.setAttribute("aria-label", keyMeta.label);
 
       const saveKeyBtn = document.createElement("button");
       saveKeyBtn.type = "button";
@@ -1145,7 +1154,15 @@ function renderSourcesGrid(): void {
           keyMsg.textContent = t("source.enterKey");
           return;
         }
-        void saveConfigPayload({ [keyMeta.configKey]: val }, keyMsg, saveKeyBtn).then((ok) => {
+        const updates: Record<string, string> = { [keyMeta.configKey]: val };
+        if (!masterEnabled && latestStatus) {
+          const nextDisabled = new Set(latestStatus.auto_test?.disabled_sources ?? []);
+          nextDisabled.delete(item.id);
+          const joined = Array.from(nextDisabled).sort().join(",");
+          updates["disabled_sources"] = joined;
+          updates["auto_test_disabled_sources"] = joined;
+        }
+        void saveConfigPayload(updates, keyMsg, saveKeyBtn).then((ok) => {
           if (ok) {
             keyInput.value = "";
           }
@@ -1474,26 +1491,22 @@ function updateAutoTestMeta(data: StatusResponse): void {
     metaEl.textContent = "";
     return;
   }
-  const timeText = new Date(summary.ran_at * 1000).toLocaleString();
+  metaEl.hidden = false;
+  const timeText = new Date(summary.ran_at * 1000).toLocaleString(currentLang === "zh" ? "zh-CN" : "en-US");
   const modeText =
     summary.mode === "auto"
-      ? currentLang === "zh"
-        ? "自动测试"
-        : "Auto"
-      : currentLang === "zh"
-        ? "手动全量测试"
-        : "Manual";
+      ? (currentLang === "zh" ? "自动测试" : "Auto-test")
+      : (currentLang === "zh" ? "一键测试" : "Manual test");
   const passed = summary.passed ?? 0;
   const failed = summary.failed ?? 0;
   const skipped = summary.skipped ?? 0;
-  metaEl.hidden = false;
   metaEl.textContent =
     currentLang === "zh"
       ? `上次${modeText}：${timeText} · 通过 ${passed}（已启用），失败 ${failed}（已关闭），跳过 ${skipped}`
       : `Last ${modeText}: ${timeText} · ${passed} passed (enabled), ${failed} failed (disabled), ${skipped} skipped`;
 }
 
-async function toggleCardAutoTest(
+async function toggleCardMasterSwitch(
   sourceId: string,
   enabled: boolean,
   checkbox: HTMLInputElement
@@ -1504,7 +1517,7 @@ async function toggleCardAutoTest(
   const currentSet = new Set(
     latestStatus.auto_test?.disabled_sources ??
       Object.entries(latestStatus.sources)
-        .filter(([, entry]) => entry.auto_test_enabled === false)
+        .filter(([, entry]) => entry.master_enabled === false || entry.auto_test_enabled === false)
         .map(([id]) => id)
   );
   if (enabled) {
@@ -1512,6 +1525,7 @@ async function toggleCardAutoTest(
   } else {
     currentSet.add(sourceId);
   }
+  const joined = Array.from(currentSet).sort().join(",");
   checkbox.disabled = true;
   const msgEl = getRequiredElement<HTMLElement>("toggles-save-msg");
   try {
@@ -1520,7 +1534,8 @@ async function toggleCardAutoTest(
       headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({
         keys: {
-          auto_test_disabled_sources: Array.from(currentSet).sort().join(",")
+          disabled_sources: joined,
+          auto_test_disabled_sources: joined
         }
       })
     });
