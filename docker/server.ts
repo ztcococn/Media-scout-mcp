@@ -247,10 +247,10 @@ export function createDockerApp(options: DockerServerOptions = {}): {
         const workerRes = await handleWorkerFetch(webReq, env);
         await writeWebResponse(workerRes, res);
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err);
+        console.error("Unhandled Docker server error:", err);
         res.statusCode = 500;
         res.setHeader("Content-Type", "application/json; charset=utf-8");
-        res.end(JSON.stringify({ error: message }));
+        res.end(JSON.stringify({ error: "Internal server error" }));
       }
     })();
   });

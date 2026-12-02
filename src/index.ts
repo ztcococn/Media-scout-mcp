@@ -5,7 +5,6 @@
  *   - GET    / | /admin
  *   - ALL    /mcp
  *   - GET    /admin/api/session
- *   - POST   /admin/api/setup
  *   - POST   /admin/api/login
  *   - POST   /admin/api/logout
  *   - POST   /admin/api/account
@@ -17,13 +16,14 @@
  */
 import {
   clearAdminSessionCookie,
-  constantTimeEqual,
   createAdminSessionCookie,
+  credentialVersionOf,
+  ensureAppSecret,
+  hasPasswordAccount,
   hashAdminPassword,
-  randomToken,
-  sha256Hex,
-  verifyAdminPasswordHash,
-  verifyAdminSessionCookie
+  verifyAdminAccess,
+  verifyAdminCredentials,
+  verifyAdminPasswordHash
 } from "./auth.js";
 import type { Settings } from "./config.js";
 import { buildSettings, CONFIGURABLE_KEYS, normalizeConfigUpdates } from "./config.js";
@@ -90,6 +90,8 @@ function jsonWithCors(
 ): Response {
   const headers = new Headers({
     "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
     ...corsHeaders(request, settings),
     ...extraHeaders
   });
@@ -112,52 +114,7 @@ function attachCors(request: Request, settings: Settings, response: Response): R
   });
 }
 
-function hasPasswordAccount(settings: Settings): boolean {
-  return Boolean(settings.adminUser && (settings.adminPassEnv || settings.adminPassHash));
-}
 
-async function credentialVersionOf(settings: Settings): Promise<string> {
-  const raw = `${settings.adminUser}:${settings.adminFromEnv ? settings.adminPassEnv : settings.adminPassHash}`;
-  const full = await sha256Hex(raw);
-  return full.slice(0, 16);
-}
-
-async function ensureAppSecret(env: Env, settings: Settings): Promise<string> {
-  if (settings.appSecret) {
-    return settings.appSecret;
-  }
-  const generated = randomToken(32);
-  await saveInternalConfigToD1(env.DB, { app_secret_internal: generated });
-  return generated;
-}
-
-async function verifyAdminAccess(
-  request: Request,
-  settings: Settings
-): Promise<
-  | { authorized: true; username: string }
-  | { authorized: false; reason: "needs_setup" | "unauthenticated" }
-> {
-  const passwordEnabled = hasPasswordAccount(settings);
-  if (!passwordEnabled) {
-    return { authorized: false, reason: "needs_setup" };
-  }
-
-  if (settings.appSecret) {
-    const version = await credentialVersionOf(settings);
-    const sessionUser = await verifyAdminSessionCookie({
-      request,
-      expectedUser: settings.adminUser,
-      credentialVersion: version,
-      secret: settings.appSecret
-    });
-    if (sessionUser) {
-      return { authorized: true, username: sessionUser };
-    }
-  }
-
-  return { authorized: false, reason: "unauthenticated" };
-}
 
 async function handleAdminSession(
   request: Request,
@@ -222,17 +179,8 @@ async function handleAdminLogin(
   const password =
     isRecord(payload) && typeof payload["password"] === "string" ? payload["password"] : "";
 
-  const userOk = Boolean(username && constantTimeEqual(username, settings.adminUser));
-  let passOk = false;
-  if (userOk && password) {
-    if (settings.adminFromEnv) {
-      passOk = constantTimeEqual(password, settings.adminPassEnv);
-    } else if (settings.adminPassHash) {
-      passOk = await verifyAdminPasswordHash(password, settings.adminPassHash);
-    }
-  }
-
-  if (!userOk || !passOk) {
+  const credsOk = await verifyAdminCredentials(settings, username, password);
+  if (!credsOk) {
     const banned = await recordAuthFailure(env, settings, clientIp, "auto: repeated admin login failures");
     return jsonWithCors(
       request,
@@ -635,8 +583,8 @@ export async function handleWorkerFetch(
   try {
     d1Config = await loadConfigFromD1(env.DB);
   } catch (err: unknown) {
-    const detail = err instanceof Error ? err.message : String(err);
-    return Response.json({ error: `D1 unavailable: ${detail}` }, { status: 500 });
+    console.error("Storage loadConfigFromD1 failed:", err);
+    return Response.json({ error: "Storage service temporarily unavailable" }, { status: 500 });
   }
 
   const settings = buildSettings(env, d1Config);
@@ -685,7 +633,7 @@ export async function handleWorkerFetch(
   }
 
   if (path === "/oauth/authorize") {
-    return handleOAuthAuthorize(request, env, settings);
+    return handleOAuthAuthorize(request, env, settings, sec.clientIp);
   }
 
   if (path === "/oauth/token") {

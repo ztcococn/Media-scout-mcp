@@ -2,6 +2,10 @@
  * Constant-time token verification, PBKDF2 password hashing, and HMAC session cookies.
  */
 
+import type { Settings } from "./config.js";
+import { saveInternalConfigToD1 } from "./db.js";
+import type { Env } from "./env.js";
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -263,4 +267,72 @@ export async function verifyAdminSessionCookie(params: {
   } catch {
     return undefined;
   }
+}
+
+export function hasPasswordAccount(settings: Settings): boolean {
+  return Boolean(settings.adminUser && (settings.adminPassEnv || settings.adminPassHash));
+}
+
+export async function credentialVersionOf(settings: Settings): Promise<string> {
+  const raw = `${settings.adminUser}:${settings.adminFromEnv ? settings.adminPassEnv : settings.adminPassHash}`;
+  const full = await sha256Hex(raw);
+  return full.slice(0, 16);
+}
+
+export async function ensureAppSecret(env: Env, settings: Settings): Promise<string> {
+  if (settings.appSecret) {
+    return settings.appSecret;
+  }
+  const generated = randomToken(32);
+  await saveInternalConfigToD1(env.DB, { app_secret_internal: generated });
+  return generated;
+}
+
+export async function verifyAdminCredentials(
+  settings: Settings,
+  username: string,
+  password: string
+): Promise<boolean> {
+  if (!hasPasswordAccount(settings)) {
+    return false;
+  }
+  const userOk = Boolean(username && constantTimeEqual(username, settings.adminUser));
+  if (!userOk || !password) {
+    return false;
+  }
+  if (settings.adminFromEnv) {
+    return constantTimeEqual(password, settings.adminPassEnv);
+  }
+  if (settings.adminPassHash) {
+    return verifyAdminPasswordHash(password, settings.adminPassHash);
+  }
+  return false;
+}
+
+export async function verifyAdminAccess(
+  request: Request,
+  settings: Settings
+): Promise<
+  | { authorized: true; username: string }
+  | { authorized: false; reason: "needs_setup" | "unauthenticated" }
+> {
+  const passwordEnabled = hasPasswordAccount(settings);
+  if (!passwordEnabled) {
+    return { authorized: false, reason: "needs_setup" };
+  }
+
+  if (settings.appSecret) {
+    const version = await credentialVersionOf(settings);
+    const sessionUser = await verifyAdminSessionCookie({
+      request,
+      expectedUser: settings.adminUser,
+      credentialVersion: version,
+      secret: settings.appSecret
+    });
+    if (sessionUser) {
+      return { authorized: true, username: sessionUser };
+    }
+  }
+
+  return { authorized: false, reason: "unauthenticated" };
 }
