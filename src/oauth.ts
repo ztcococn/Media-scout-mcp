@@ -141,6 +141,18 @@ export function handleAuthorizationServerMetadata(request: Request): Response {
   );
 }
 
+function detectRequestLang(request: Request, url: URL): "zh" | "en" {
+  const param = (url.searchParams.get("lang") ?? "").trim().toLowerCase();
+  if (param === "zh" || param === "zh-cn") {
+    return "zh";
+  }
+  if (param === "en") {
+    return "en";
+  }
+  const accept = (request.headers.get("accept-language") ?? "").toLowerCase();
+  return accept.includes("zh") ? "zh" : "en";
+}
+
 function renderAuthorizePage(params: {
   clientId: string;
   redirectUri: string;
@@ -150,34 +162,45 @@ function renderAuthorizePage(params: {
   codeChallengeMethod: string;
   csrfToken: string;
   isHttps: boolean;
+  lang: "zh" | "en";
 }): Response {
+  const isZh = params.lang === "zh";
   const html = `<!doctype html>
-<html lang="zh-CN">
+<html lang="${isZh ? "zh-CN" : "en"}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>授权访问 media-scout-mcp</title>
+  <title id="page-title">${isZh ? "授权访问 media-scout-mcp" : "Authorize media-scout-mcp"}</title>
   <style>
     body{font-family:system-ui,-apple-system,sans-serif;background:#f5f7fb;color:#162032;margin:0;padding:32px 16px}
     .card{max-width:460px;margin:0 auto;background:#fff;border:1px solid #dce2ec;border-radius:10px;padding:24px}
-    h1{margin:0 0 8px;font-size:1.25rem}
-    p{color:#526077;font-size:.92rem;line-height:1.5}
+    .head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px}
+    h1{margin:0;font-size:1.25rem}
+    .lang-btn{padding:4px 10px;border-radius:6px;border:1px solid #dce2ec;background:#f8fafc;color:#526077;font-size:.78rem;font-weight:600;cursor:pointer;flex:0 0 auto}
+    p{color:#526077;font-size:.92rem;line-height:1.5;margin-top:8px}
     .meta{background:#f5f7fb;border:1px solid #dce2ec;border-radius:6px;padding:12px;margin:16px 0;font-size:.86rem}
     .meta div{margin:4px 0;word-break:break-all}
     .actions{display:flex;gap:10px;margin-top:20px}
-    button{flex:1;padding:10px 16px;border-radius:6px;border:1px solid transparent;font-size:.92rem;font-weight:600;cursor:pointer}
+    .actions button{flex:1;padding:10px 16px;border-radius:6px;border:1px solid transparent;font-size:.92rem;font-weight:600;cursor:pointer}
     .approve{background:#1d4ed8;color:#fff}
     .deny{background:#eef2f6;color:#162032;border-color:#dce2ec}
   </style>
 </head>
 <body>
   <main class="card">
-    <h1>授权连接 media-scout-mcp</h1>
-    <p>外部客户端请求通过 OAuth 2.0 访问你的多媒体检索 MCP 工具（<code>search_images</code> / <code>search_videos</code> / <code>search_audio</code>）。</p>
+    <div class="head">
+      <h1 id="heading">${isZh ? "授权连接 media-scout-mcp" : "Authorize media-scout-mcp"}</h1>
+      <button type="button" id="lang-btn" class="lang-btn">${isZh ? "EN" : "中文"}</button>
+    </div>
+    <p id="desc">${
+      isZh
+        ? "外部客户端请求通过 OAuth 2.0 访问多媒体检索 MCP 工具（<code>search_images</code> / <code>search_videos</code> / <code>search_audio</code>）。"
+        : "An external client is requesting OAuth 2.0 access to your media search MCP tools (<code>search_images</code> / <code>search_videos</code> / <code>search_audio</code>)."
+    }</p>
     <div class="meta">
-      <div><strong>客户端 ID：</strong><code>${escapeHtml(params.clientId)}</code></div>
-      <div><strong>回调地址：</strong><code>${escapeHtml(params.redirectUri)}</code></div>
-      <div><strong>权限范围：</strong><code>${escapeHtml(params.scope)}</code></div>
+      <div><strong id="lbl-client">${isZh ? "客户端 ID" : "Client ID"}</strong>: <code>${escapeHtml(params.clientId)}</code></div>
+      <div><strong id="lbl-redirect">${isZh ? "回调地址" : "Redirect URI"}</strong>: <code>${escapeHtml(params.redirectUri)}</code></div>
+      <div><strong id="lbl-scope">${isZh ? "权限范围" : "Scope"}</strong>: <code>${escapeHtml(params.scope)}</code></div>
     </div>
     <form method="POST" action="/oauth/authorize">
       <input type="hidden" name="csrf_token" value="${escapeHtml(params.csrfToken)}" />
@@ -188,11 +211,59 @@ function renderAuthorizePage(params: {
       <input type="hidden" name="code_challenge" value="${escapeHtml(params.codeChallenge)}" />
       <input type="hidden" name="code_challenge_method" value="${escapeHtml(params.codeChallengeMethod)}" />
       <div class="actions">
-        <button type="submit" name="decision" value="approve" class="approve">同意授权</button>
-        <button type="submit" name="decision" value="deny" class="deny">拒绝</button>
+        <button type="submit" name="decision" value="approve" id="btn-approve" class="approve">${isZh ? "同意授权" : "Approve"}</button>
+        <button type="submit" name="decision" value="deny" id="btn-deny" class="deny">${isZh ? "拒绝" : "Deny"}</button>
       </div>
     </form>
   </main>
+  <script>
+    (function(){
+      var lang="${params.lang}";
+      var copy={
+        zh:{
+          htmlLang:"zh-CN",
+          title:"授权访问 media-scout-mcp",
+          heading:"授权连接 media-scout-mcp",
+          toggle:"EN",
+          desc:"外部客户端请求通过 OAuth 2.0 访问多媒体检索 MCP 工具（<code>search_images</code> / <code>search_videos</code> / <code>search_audio</code>）。",
+          client:"客户端 ID",
+          redirect:"回调地址",
+          scope:"权限范围",
+          approve:"同意授权",
+          deny:"拒绝"
+        },
+        en:{
+          htmlLang:"en",
+          title:"Authorize media-scout-mcp",
+          heading:"Authorize media-scout-mcp",
+          toggle:"中文",
+          desc:"An external client is requesting OAuth 2.0 access to your media search MCP tools (<code>search_images</code> / <code>search_videos</code> / <code>search_audio</code>).",
+          client:"Client ID",
+          redirect:"Redirect URI",
+          scope:"Scope",
+          approve:"Approve",
+          deny:"Deny"
+        }
+      };
+      var btn=document.getElementById("lang-btn");
+      if(btn){
+        btn.addEventListener("click",function(){
+          lang=lang==="zh"?"en":"zh";
+          var c=copy[lang];
+          document.documentElement.lang=c.htmlLang;
+          document.title=c.title;
+          document.getElementById("heading").textContent=c.heading;
+          btn.textContent=c.toggle;
+          document.getElementById("desc").innerHTML=c.desc;
+          document.getElementById("lbl-client").textContent=c.client;
+          document.getElementById("lbl-redirect").textContent=c.redirect;
+          document.getElementById("lbl-scope").textContent=c.scope;
+          document.getElementById("btn-approve").textContent=c.approve;
+          document.getElementById("btn-deny").textContent=c.deny;
+        });
+      }
+    })();
+  </script>
 </body>
 </html>`;
 
@@ -267,7 +338,8 @@ export async function handleOAuthAuthorize(
       codeChallenge,
       codeChallengeMethod: codeChallenge ? codeChallengeMethod || "plain" : "",
       csrfToken,
-      isHttps
+      isHttps,
+      lang: detectRequestLang(request, url)
     });
   }
 

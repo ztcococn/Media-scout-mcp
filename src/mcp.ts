@@ -48,7 +48,7 @@ async function withEdgeCache(
   try {
     const hit = await cache.match(cacheReq);
     if (hit) {
-      return (await hit.json()) as SearchEnvelope;
+      return await hit.json<SearchEnvelope>();
     }
   } catch {
     // Cache read error — fall through to live search
@@ -72,13 +72,13 @@ async function withEdgeCache(
 }
 
 const INSTRUCTIONS =
-  "media-scout-mcp: aggregated free image / video B-roll / music & sfx search " +
+  "media-scout-mcp: aggregated image / video B-roll / music & sfx search " +
   "for AI video editing agents. search_images, search_videos and search_audio " +
   "fan out to every enabled plugin concurrently and return one normalized " +
-  "JSON schema each. Sources: images (pexels, pixabay, unsplash, openverse, " +
-  "wikimedia, nasa, cleveland, iconify, cn_web), videos (pexels, pixabay, coverr, " +
-  "wikimedia, nasa, archive, mixkit), audio (openverse, coverr, mixkit, wikimedia). " +
-  "Use English keywords for overseas sources (e.g. pexels/pixabay/unsplash/nasa/mixkit/iconify/cleveland) " +
+  "JSON schema each. Sources: images (pexels, pixabay, unsplash, openverse, freepik, shutterstock, " +
+  "wikimedia, nasa, cleveland, iconify, cn_web), videos (pexels, pixabay, coverr, shutterstock, " +
+  "wikimedia, nasa, archive, mixkit), audio (openverse, coverr, freesound, jamendo, shutterstock, mixkit, wikimedia). " +
+  "Use English keywords for overseas sources (e.g. pexels/pixabay/unsplash/freesound/jamendo/freepik/shutterstock/nasa/mixkit/iconify/cleveland) " +
   "and Chinese keywords mainly with cn_web. Preview via thumbnail_url / preview_images first, " +
   "then fetch the direct asset URL from your client/editing environment. cn_web results carry " +
   "license=web_search_non_commercial — verify copyright before publishing.";
@@ -115,7 +115,7 @@ export function createMcpServer(
       description:
         "Search free images across ALL enabled sources in one call (concurrent, merged & deduplicated). " +
         "Categories via image_type: photo, illustration, icon (Iconify SVG URLs with native recolor/resize params), any (photos+illustrations, icons excluded). " +
-        "Sources: pexels, pixabay, unsplash (API keys), openverse (free key recommended), wikimedia, nasa, cleveland, iconify, cn_web (keyless).",
+        "Sources: pexels, pixabay, unsplash (free API keys), openverse (free key recommended), freepik, shutterstock (paid API keys), wikimedia, nasa, cleveland, iconify, cn_web (keyless).",
       inputSchema: {
         query: z.string().describe("Search keywords, Chinese or English."),
         orientation: z
@@ -172,7 +172,7 @@ export function createMcpServer(
       title: "Search Videos",
       description:
         "Search free stock video B-roll across ALL enabled sources in one call (concurrent, merged & deduplicated). " +
-        "Sources: pexels, pixabay, coverr (API keys), wikimedia, nasa, archive, mixkit (keyless). " +
+        "Sources: pexels, pixabay, coverr (free API keys), shutterstock (paid API token), wikimedia, nasa, archive, mixkit (keyless). " +
         "ALWAYS inspect preview_images (keyframe stills) to judge content before downloading video_url.",
       inputSchema: {
         query: z.string().describe("B-roll subject keywords, Chinese or English."),
@@ -233,7 +233,7 @@ export function createMcpServer(
       title: "Search Audio",
       description:
         "Search free background music (BGM) and sound effects (SFX) across ALL enabled audio sources — concurrent & merged. " +
-        "Sources: openverse (keyless), mixkit (keyless), wikimedia (keyless), coverr (API key, music only).",
+        "Sources: openverse, mixkit, wikimedia (keyless), freesound (free API key, SFX), jamendo (free Client ID, music), coverr (API key, music), shutterstock (paid API token).",
       inputSchema: {
         query: z.string().describe('Keywords, e.g. "upbeat corporate", "rain ambience", "whoosh transition".'),
         audio_type: z

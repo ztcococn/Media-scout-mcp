@@ -2,7 +2,7 @@
 
 为 **AI 自动剪辑 / 内容创作 Agent** 打造的多源免费素材检索 MCP 服务器，原生 TypeScript 实现，支持 **Cloudflare Workers + Pages + D1** 边缘部署与 **Docker** 本地/私有部署。
 
-一次工具调用并发聚合 **12 个云端素材源**：Pexels / Pixabay / Unsplash / Openverse / Coverr（免费 API Key）+ Wikimedia Commons（图+视频+音频）/ NASA / Internet Archive / Mixkit / Cleveland Museum of Art（CC0 艺术）/ Iconify / 中文搜索引擎四引擎（免 Key），返回统一归一化 JSON Schema；本地剪辑 Agent 拿到直链后自行下载或接入 FFmpeg 流水线。
+一次工具调用并发聚合 **16 个云端素材源**：Pexels / Pixabay / Unsplash / Openverse / Coverr / Freesound / Jamendo（免费 API Key 或 Client ID）+ Freepik / Shutterstock（可选付费商业 API）+ Wikimedia Commons（图+视频+音频）/ NASA / Internet Archive / Mixkit / Cleveland Museum of Art（CC0 艺术）/ Iconify / 中文搜索引擎四引擎（免 Key），返回统一归一化 JSON Schema；本地剪辑 Agent 拿到直链后自行下载或接入 FFmpeg 流水线。
 
 ## 架构概览
 
@@ -22,15 +22,15 @@
 src/plugins/
 ├── types.ts        # ImagePlugin / VideoPlugin / AudioPlugin 接口定义
 ├── index.ts        # PluginRegistry（自动收集各分类插件、解析别名与过滤规则）
-├── images/         # 图片插件目录（pexels / pixabay / unsplash / openverse / wikimedia / nasa / cleveland / iconify / cn_web）
-├── videos/         # 视频插件目录（pexels / pixabay / coverr / wikimedia / nasa / archive / mixkit）
-├── audio/          # 音频插件目录（openverse / coverr / mixkit / wikimedia）
+├── images/         # 图片插件目录（pexels / pixabay / unsplash / openverse / freepik / shutterstock / wikimedia / nasa / cleveland / iconify / cn_web）
+├── videos/         # 视频插件目录（pexels / pixabay / coverr / shutterstock / wikimedia / nasa / archive / mixkit）
+├── audio/          # 音频插件目录（openverse / coverr / freesound / jamendo / shutterstock / mixkit / wikimedia）
 └── shared/         # 跨分类复用的上游接口工具（不重复造轮子）
 ```
 
 **扩展新数据源**：只需在对应分类目录（`images/`、`videos/` 或 `audio/`）新建一个插件文件并导出加入该目录的 `index.ts` 数组即可，无需改动 MCP 协议层或聚合器。
 
-## 数据源（12 个云端源）
+## 数据源（16 个云端源）
 
 | source | 需要 Key | 能力 | 内容与 License 说明 |
 |---|---|---|---|
@@ -39,6 +39,10 @@ src/plugins/
 | `unsplash` | `UNSPLASH_ACCESS_KEY` | 图 | Unsplash License（可商用，免署名） |
 | `openverse` | 音频免 Key；图片推荐 `OPENVERSE_API_KEY` | 图+音频 | 具体 CC 协议（含是否需署名） |
 | `coverr` | `COVERR_API_KEY` | 视频+音乐 | Coverr License（免费档需署名） |
+| `freesound` | `FREESOUND_API_KEY` | 音频（SFX） | Creative Commons（CC0 / CC-BY，免费 API Key） |
+| `jamendo` | `JAMENDO_CLIENT_ID` | 音频（BGM） | Creative Commons（非商用免费，商用需 Jamendo 授权） |
+| `freepik` | `FREEPIK_API_KEY`（付费 API） | 图 | Freepik API 商业授权（按量付费，控制台标注「付费 API」） |
+| `shutterstock` | `SHUTTERSTOCK_API_TOKEN`（付费 API） | 图+视频+音频 | Shutterstock 商业授权（付费 API，控制台标注「付费 API」） |
 | `wikimedia` | 免 Key（默认开） | 图+视频+音频 | CC 协议 / Public Domain（含 OGG/MP3 音频） |
 | `nasa` | 免 Key（默认开） | 图+视频 | Public Domain (NASA) |
 | `cleveland` | 免 Key（默认开） | 图 | Cleveland Museum of Art（CC0 公版艺术高清图） |
@@ -76,7 +80,8 @@ npm run lint && npm run typecheck && npm run build
 npx wrangler d1 create media-scout-db
 npm run db:migrate:remote
 
-# 3. 部署 Worker 与 Pages（首次打开后台网页初始化管理员账号即可）
+# 3. 写入密钥并部署 Worker 与 Pages
+npx wrangler secret put MCP_AUTH_TOKEN
 npm run deploy:worker
 npm run deploy:pages
 ```
@@ -136,7 +141,7 @@ docker compose up -d --build
 | `ADMIN_USER` | 空 | 通用 | 后台管理员登录用户名（与 `ADMIN_PASS` 同时非空时启用账号密码登录） |
 | `ADMIN_PASS` | 空 | 通用 | 后台管理员登录密码（由 Env/Secret 托管时优先于数据库；留空可在后台面板设置） |
 | `APP_SECRET` | 空 | 通用 | 后台登录 Session Cookie HMAC 签名密钥（留空时自动生成写入 D1/SQLite） |
-| `MCP_AUTH_TOKEN` | 空 | 通用 | Bearer 访问令牌；设置后 `/mcp` 支持 `Authorization: Bearer <token>` |
+| `MCP_AUTH_TOKEN` | 空 | 通用 | Bearer 访问令牌；设置后 `/mcp` 与 `/admin/api/*` 支持 `Authorization: Bearer <token>` |
 | `OAUTH_CLIENT_ID` | 空 | 通用 | OAuth 2.0 客户端 ID（与 Secret 同时非空时启用 OAuth 2.0，可用于 Gemini 等连接器） |
 | `OAUTH_CLIENT_SECRET` | 空 | 通用 | OAuth 2.0 客户端密钥 |
 | `OAUTH_REDIRECT_ALLOWLIST` | 空 | 通用 | OAuth 2.0 回调地址白名单（逗号分隔 Origin 或 URL，留空允许所有有效 http/https） |
@@ -149,6 +154,10 @@ docker compose up -d --build
 | `OPENVERSE_API_KEY` | 空 | 通用 | Openverse API Key（音频免 Key；图片推荐配 Key 提额） |
 | `ENABLE_OPENVERSE` | `0` | 通用 | 设为 `1` 允许无 Key 匿名搜 Openverse 图片（仅 5 次/小时） |
 | `COVERR_API_KEY` | 空 | 通用 | Coverr API Key，配置即启用（视频+音乐） |
+| `FREESOUND_API_KEY` | 空 | 通用 | Freesound API Key（免费，推荐在后台控制台配置，音频 SFX） |
+| `JAMENDO_CLIENT_ID` | 空 | 通用 | Jamendo Client ID（免费非商用，推荐在后台控制台配置，音频 BGM） |
+| `FREEPIK_API_KEY` | 空 | 通用 | Freepik 付费 API Key（推荐在后台控制台配置，图片） |
+| `SHUTTERSTOCK_API_TOKEN` | 空 | 通用 | Shutterstock 付费 API Token（推荐在后台控制台配置，图+视频+音频） |
 | `ENABLE_WIKIMEDIA` / `ENABLE_CN_SEARCH` / `ENABLE_MIXKIT` / `ENABLE_NASA` / `ENABLE_ARCHIVE` / `ENABLE_ICONIFY` / `ENABLE_CLEVELAND` | 默认开 | 通用 | 全局总开关（设 `0` 强制关闭对应数据源；留空可直接在后台按「图片/视频/音频」分类逐个切换） |
 | `ENABLE_IMAGES_<ID>` / `ENABLE_VIDEOS_<ID>` / `ENABLE_AUDIO_<ID>` | 留空 | 通用 | 分分类插件级强制开关（例如 `ENABLE_IMAGES_PEXELS=0`，非空时锁定对应分类开关） |
 | `HTTP_TIMEOUT_MS` | `15000` | 通用 | 单次上游 HTTP 请求超时（毫秒） |
