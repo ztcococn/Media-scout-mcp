@@ -15,7 +15,7 @@ import type {
 } from "../models.js";
 
 export type PluginCategory = "images" | "videos" | "audio";
-export type ImagePluginMode = "general" | "photography_only" | "icon_only";
+export type ImagePluginMode = "general" | "photography_only" | "icon_only" | "gif_only";
 
 export interface PluginRuntime {
   readonly http: HttpClient;

@@ -1,10 +1,10 @@
 /**
  * Parallel batch source connectivity testing & scheduled auto-sync.
- * Tests all cards with auto-test enabled, skips cards where the user turned off
- * the card's test switch, and auto-enables passing sources / auto-disables failing ones.
+ * Tests all cards with master switch enabled, skips cards where the user turned off
+ * the card's master switch, and turns off failing cards' master switch.
  */
 import type { ConfigurableKey, Settings } from "./config.js";
-import { buildSettings, PLUGIN_TOGGLE_SPECS } from "./config.js";
+import { buildSettings } from "./config.js";
 import { loadConfigFromD1, saveConfigToD1, saveInternalConfigToD1 } from "./db.js";
 import type { Env } from "./env.js";
 import type { FetchLike } from "./http.js";
@@ -162,7 +162,7 @@ export async function runBatchSourceTest(
       continue;
     }
     const entry = statusMap[name];
-    if (!entry || !entry.auto_test_enabled) {
+    if (!entry || !entry.master_enabled) {
       resultsByIndex[i] = {
         source: name,
         ok: Boolean(entry?.enabled),
@@ -196,7 +196,7 @@ export async function runBatchSourceTest(
     })
   );
 
-  const toggleUpdates: Partial<Record<ConfigurableKey, string>> = {};
+  const nextDisabled = new Set(settings.disabledSources);
   let passed = 0;
   let failed = 0;
   let skipped = 0;
@@ -211,23 +211,21 @@ export async function runBatchSourceTest(
     }
     if (item.status === "passed") {
       passed += 1;
+      nextDisabled.delete(item.source);
     } else {
       failed += 1;
-    }
-    for (const spec of PLUGIN_TOGGLE_SPECS) {
-      if (spec.sourceId !== item.source) {
-        continue;
-      }
-      const currentToggle = settings.pluginToggles[spec.category][spec.sourceId];
-      if (currentToggle?.fromEnv) {
-        continue;
-      }
-      toggleUpdates[spec.key] = item.status === "passed" ? "true" : "false";
+      nextDisabled.add(item.source);
     }
   }
 
-  if (Object.keys(toggleUpdates).length > 0) {
-    await saveConfigToD1(env.DB, toggleUpdates);
+  const nextDisabledStr = Array.from(nextDisabled).sort().join(",");
+  const prevDisabledStr = [...settings.disabledSources].sort().join(",");
+  if (nextDisabledStr !== prevDisabledStr) {
+    const updates: Partial<Record<ConfigurableKey, string>> = {
+      disabled_sources: nextDisabledStr,
+      auto_test_disabled_sources: nextDisabledStr
+    };
+    await saveConfigToD1(env.DB, updates);
   }
 
   const ranAt = Math.floor(Date.now() / 1000);
@@ -266,7 +264,6 @@ function hasRequiredKey(
   settings: Settings,
   reason: string
 ): boolean {
-  // For sources that require a key, check if keyValue is empty via reason/key presence
   const map: Record<string, string> = {
     pexels: settings.pexelsApiKey,
     pixabay: settings.pixabayApiKey,

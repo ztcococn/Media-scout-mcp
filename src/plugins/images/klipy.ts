@@ -60,7 +60,7 @@ export const klipyImagePlugin: ImagePlugin = {
   keyValue: (s) => s.klipyApiKey,
   isEnabled: (s) => Boolean(s.klipyApiKey),
   disabledReason: "KLIPY_API_KEY is not set (free key at klipy.com/developers)",
-  imageMode: "general",
+  imageMode: "gif_only",
 
   async searchImages(
     ctx: PluginRuntime,

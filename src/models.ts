@@ -4,7 +4,7 @@
 
 export type Orientation = "landscape" | "portrait" | "square" | "any";
 export type DetectedOrientation = "landscape" | "portrait" | "square" | "unknown";
-export type ImageType = "photo" | "illustration" | "icon" | "any";
+export type ImageType = "photo" | "illustration" | "icon" | "gif" | "any";
 export type VideoQuality = "hd" | "fhd" | "4k";
 export type AudioType = "music" | "sfx" | "any";
 
@@ -135,8 +135,33 @@ function omitUndefined(record: Record<string, unknown>): Record<string, unknown>
   return out;
 }
 
+export function classifyLicense(license: string): {
+  commercial_ok: boolean;
+  attribution_required: boolean;
+} {
+  const lower = (license || "").toLowerCase();
+  const nonCommercial =
+    /\bnc\b|by-nc|non[-_ ]commercial|\beditorial\b|v&a open access/i.test(lower);
+  const noAttribution =
+    lower.includes("no attribution") ||
+    lower.includes("cc0") ||
+    lower.includes("public domain");
+  const attributionRequired =
+    !noAttribution &&
+    (lower.includes("cc-by") ||
+      lower.includes("cc by") ||
+      lower.includes("attribution") ||
+      lower.includes("coverr") ||
+      lower.includes("jamendo"));
+  return {
+    commercial_ok: !nonCommercial,
+    attribution_required: attributionRequired
+  };
+}
+
 /** Serialize ImageResult omitting undefined optional fields. */
 export function serializeImageResult(item: ImageResult): Record<string, unknown> {
+  const { commercial_ok, attribution_required } = classifyLicense(item.license);
   return omitUndefined({
     id: item.id,
     source: item.source,
@@ -147,6 +172,8 @@ export function serializeImageResult(item: ImageResult): Record<string, unknown>
     height: item.height,
     orientation: item.orientation,
     license: item.license,
+    commercial_ok,
+    attribution_required,
     author: item.author,
     page_url: item.page_url,
     sub_source: item.sub_source
@@ -156,6 +183,7 @@ export function serializeImageResult(item: ImageResult): Record<string, unknown>
 /** Serialize VideoResult deriving aspect_ratio when missing and omitting undefined optional fields. */
 export function serializeVideoResult(item: VideoResult): Record<string, unknown> {
   const aspectRatio = item.aspect_ratio ?? aspectRatioOf(item.width, item.height);
+  const { commercial_ok, attribution_required } = classifyLicense(item.license);
   return omitUndefined({
     id: item.id,
     source: item.source,
@@ -168,6 +196,8 @@ export function serializeVideoResult(item: VideoResult): Record<string, unknown>
     aspect_ratio: aspectRatio,
     fps: item.fps,
     license: item.license,
+    commercial_ok,
+    attribution_required,
     author: item.author,
     page_url: item.page_url
   });
@@ -175,6 +205,7 @@ export function serializeVideoResult(item: VideoResult): Record<string, unknown>
 
 /** Serialize AudioResult omitting undefined optional fields. */
 export function serializeAudioResult(item: AudioResult): Record<string, unknown> {
+  const { commercial_ok, attribution_required } = classifyLicense(item.license);
   return omitUndefined({
     id: item.id,
     source: item.source,
@@ -183,6 +214,8 @@ export function serializeAudioResult(item: AudioResult): Record<string, unknown>
     audio_type: item.audio_type,
     duration: item.duration,
     license: item.license,
+    commercial_ok,
+    attribution_required,
     author: item.author,
     page_url: item.page_url
   });

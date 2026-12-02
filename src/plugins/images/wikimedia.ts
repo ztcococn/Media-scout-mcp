@@ -13,6 +13,7 @@ const FILETYPE_MAP: Record<ImageType, string> = {
   photo: "bitmap",
   illustration: "drawing",
   icon: "bitmap|drawing",
+  gif: "bitmap",
   any: "bitmap|drawing"
 };
 

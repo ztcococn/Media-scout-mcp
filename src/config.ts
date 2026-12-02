@@ -73,6 +73,7 @@ export const CONFIGURABLE_KEYS = [
   "oauth_client_id",
   "oauth_client_secret",
   "auto_test_interval_sec",
+  "disabled_sources",
   "auto_test_disabled_sources",
   ...PLUGIN_TOGGLE_KEYS,
   ...SECURITY_CONFIG_KEYS
@@ -281,6 +282,7 @@ export interface Settings {
   adminOrigin: string;
   security: SecurityPolicySettings;
   autoTestIntervalSec: number;
+  disabledSources: string[];
   autoTestDisabledSources: string[];
   autoTestLastRunAt: number;
   autoTestLastSummary: string;
@@ -531,7 +533,8 @@ export function buildSettings(env: Env, d1Config: Readonly<Record<string, string
       d1Config["auto_test_interval_sec"],
       INT_CONFIG_LIMITS["auto_test_interval_sec"] ?? { min: 0, max: 604800, fallback: 21600 }
     ),
-    autoTestDisabledSources: parseAllowlist(d1Config["auto_test_disabled_sources"]),
+    disabledSources: parseAllowlist(d1Config["disabled_sources"] ?? d1Config["auto_test_disabled_sources"]),
+    autoTestDisabledSources: parseAllowlist(d1Config["disabled_sources"] ?? d1Config["auto_test_disabled_sources"]),
     autoTestLastRunAt: Number.parseInt(d1Config["auto_test_last_run_at"] ?? "0", 10) || 0,
     autoTestLastSummary: (d1Config["auto_test_last_summary"] ?? "").trim()
   };
